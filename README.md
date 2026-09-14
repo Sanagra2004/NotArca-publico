@@ -1,2 +1,108 @@
-# NotArca
-Automatizaciones en el mundo de la contabilidad para ayudar a los contadores a ahrrar tiempo
+# Proyecto VEPs (versión JavaScript)
+
+Versión en Node.js del proyecto original en Python. Automatiza:
+
+1. **Descarga de VEPs** desde el portal ARCA/AFIP (con clave fiscal, monotributo).
+2. **Envío de los PDFs por WhatsApp Web** a los teléfonos de los clientes.
+
+Todo se controla desde una página local con botones que se abre automáticamente en el navegador.
+
+---
+
+## Requisitos
+
+- **Node.js 18 o superior** → https://nodejs.org/
+- **Google Chrome / Chromium** (Playwright instala su propio Chromium en el `postinstall`)
+
+## Instalación (una sola vez)
+
+Abrí una terminal en la carpeta `proyecto_veps_js` y corré:
+
+```bash
+npm install
+```
+
+Eso instala las dependencias y descarga el navegador que usa Playwright.
+
+> Si por algún motivo el `postinstall` falla, podés correrlo a mano:
+> ```bash
+> npx playwright install chromium
+> ```
+
+## Cómo usarlo
+
+### Modo panel (recomendado — el de los botones)
+
+```bash
+npm start
+```
+
+Esto:
+1. Levanta un servidor local en `http://localhost:3737`.
+2. Abre Chrome en esa página automáticamente.
+3. Tenés tres botones:
+   - **▶ Iniciar descarga de VEPs (ARCA)** → abre un Chromium controlado, hace login en AFIP con cada cliente del Excel, genera el VEP, lo guarda como PDF en `veps_descargados/`.
+   - **✉ Enviar VEPs por WhatsApp** → abre WhatsApp Web (la primera vez tenés que escanear el QR; después la sesión queda guardada en `whatsapp_session/`) y manda cada PDF al teléfono del cliente correspondiente.
+   - **⚡ Flujo completo** → hace los dos pasos seguidos.
+
+Los logs aparecen en vivo en la consola de la página.
+
+### Modo CLI (sin UI)
+
+```bash
+npm run veps        # solo descarga de VEPs
+npm run whatsapp    # solo envío por WhatsApp (requiere PDFs ya descargados)
+```
+
+## Estructura de archivos
+
+```
+proyecto_veps_js/
+├── package.json
+├── README.md
+├── clientes.xlsx          ← tus clientes (CUIT, Clave Fiscal, Teléfono, Nombre, Método de Pago)
+├── public/
+│   └── index.html         ← UI con botones
+├── src/
+│   ├── config.js          ← rutas y constantes
+│   ├── excel.js           ← lectura del Excel
+│   ├── arca.js            ← automatización ARCA/AFIP (Playwright)
+│   ├── whatsapp.js        ← automatización WhatsApp Web
+│   ├── server.js          ← servidor Express + SSE
+│   ├── run_veps.js        ← CLI: solo VEPs
+│   └── run_whatsapp.js    ← CLI: solo WhatsApp
+├── veps_descargados/      ← PDFs generados (uno por CUIT)
+├── logs/
+│   └── errores.txt        ← errores registrados
+└── whatsapp_session/      ← caché de sesión de WhatsApp Web (no compartir)
+```
+
+## Formato del Excel
+
+El archivo `clientes.xlsx` debe tener estas columnas en la primera fila:
+
+| CUIT | Clave Fiscal | Teléfono | Nombre | Método de Pago |
+|---|---|---|---|---|
+| 20123456789 | CLAVE_DE_EJEMPLO | +5492230000000 | Perez | PagoMisCuentas |
+
+Métodos válidos: `QR`, `Pagar`, `PagoMisCuentas`, `Interbanking`, `XN Group`. Por defecto: `PagoMisCuentas`.
+
+El teléfono puede ir con o sin `+`, con o sin `54`/`549`. El módulo de WhatsApp normaliza al formato internacional.
+
+## Notas
+
+- El navegador de ARCA se abre **visible** a propósito, igual que en la versión Python: si AFIP pide captcha o la sesión se cuelga, podés intervenir a mano.
+- WhatsApp Web también se abre visible. La primera vez tenés que escanear el QR con tu celular; las siguientes ejecuciones reusan la sesión guardada.
+- Si un cliente falla, queda registrado en `logs/errores.txt` y el resto se procesa normalmente.
+- Los selectores de WhatsApp Web cambian seguido. Si rompe algún botón, hay fallbacks en `src/whatsapp.js` (`btnAdjuntar`, `btnEnviar`, etc.) — son los lugares más probables para ajustar.
+
+## Equivalencias con la versión Python
+
+| Python (original)           | JavaScript (esta versión)        |
+|-----------------------------|----------------------------------|
+| `config.py`                 | `src/config.js`                  |
+| `main.py` (lectura Excel)   | `src/excel.js`                   |
+| `main.py` (CLI)             | `src/run_veps.js`                |
+| `arca_automation_v2.py`     | `src/arca.js`                    |
+| `pywhatkit` (no implementado) | `src/whatsapp.js` (Playwright) |
+| (no había)                  | `src/server.js` + `public/`      |

@@ -1,0 +1,22 @@
+{
+  "name": "proyecto-veps-js",
+  "version": "1.0.0",
+  "description": "Automatizacion de descarga de VEPs (ARCA/AFIP) y envio por WhatsApp Web",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "veps": "node src/run_veps.js",
+    "whatsapp": "node src/run_whatsapp.js",
+    "postinstall": "playwright install chromium"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "express": "^4.19.2",
+    "open": "^8.4.2",
+    "playwright": "^1.44.0",
+    "xlsx": "^0.18.5"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
