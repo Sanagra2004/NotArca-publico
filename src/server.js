@@ -1,0 +1,252 @@
+// src/server.js
+// Servidor Express local que sirve la pagina de control con botones.
+
+const path = require('path');
+const express = require('express');
+const open = require('open');
+const { PORT } = require('./config');
+const { leerClientes, leerAutonomos } = require('./excel');
+const { automatizarVeps } = require('./arca');
+const { automatizarAutonomos } = require('./autonomos');
+const { enviarVepsPorWhatsapp, enviarVepsPorWhatsappAutonomos } = require('./whatsapp');
+const { generarReporteAudit, limpiarAuditAntigua, obtenerHistorialCliente, obtenerEstadisticasClientes } = require('./audit');
+
+const app = express();
+app.use(express.json());
+app.use(express.static(path.join(__dirname, '..', 'public')));
+
+const sseClients = new Set();
+function emit(msg) {
+  const line = String(msg);
+  process.stdout.write(line + '\n');
+  for (const res of sseClients) {
+    res.write(`data: ${JSON.stringify({ msg: line, ts: Date.now() })}\n\n`);
+  }
+}
+
+app.get('/api/logs', (req, res) => {
+  res.set({ 'Content-Type':'text/event-stream', 'Cache-Control':'no-cache', 'Connection':'keep-alive' });
+  res.flushHeaders();
+  sseClients.add(res);
+  res.write(`data: ${JSON.stringify({ msg: 'Conectado al stream de logs.' })}\n\n`);
+  req.on('close', () => sseClients.delete(res));
+});
+
+let busy = false;
+
+app.get('/api/clientes', async (req, res) => {
+  try {
+    const clientes = await leerClientes();
+    const safe = clientes.map(c => ({
+      Nombre: c.Nombre, CUIT: c.CUIT,
+      'Teléfono': c['Teléfono'], 'Método de Pago': c['Método de Pago'],
+      saltar: !!c._saltar, razonSaltar: (c._razonesSaltar || []).join(', '),
+      sinTelefono: !!c._sinTelefono,
+    }));
+    res.json({ ok: true, clientes: safe });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+app.get('/api/autonomos-clientes', async (req, res) => {
+  try {
+    const clientes = await leerAutonomos();
+    const safe = clientes.map(c => ({
+      Nombre: c.Nombre, CUIT: c.CUIT,
+      'Teléfono': c['Teléfono'], 'Método de Pago': c['Método de Pago'],
+      saltar: !!c._saltar, razonSaltar: (c._razonesSaltar || []).join(', '),
+      sinTelefono: !!c._sinTelefono,
+    }));
+    res.json({ ok: true, clientes: safe });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+function filtrarPorCuits(clientes, cuits) {
+  if (!Array.isArray(cuits) || cuits.length === 0) return clientes;
+  const set = new Set(cuits.map(c => String(c).trim()));
+  return clientes.filter(c => set.has(String(c.CUIT).trim()));
+}
+
+app.post('/api/veps', async (req, res) => {
+  if (busy) return res.status(409).json({ ok: false, error: 'Ya hay tarea en curso.' });
+  busy = true;
+  const cuitsSel = Array.isArray(req.body?.cuits) ? req.body.cuits : null;
+  res.json({ ok: true, msg: 'Iniciando descarga de VEPs...' });
+  try {
+    let clientes = await leerClientes();
+    if (cuitsSel) {
+      const antes = clientes.length;
+      clientes = filtrarPorCuits(clientes, cuitsSel);
+      emit(`Filtro: ${clientes.length} de ${antes} clientes seleccionados`);
+      clientes.forEach(c => emit(`  - ${c.Nombre} (${c.CUIT})`));
+    }
+    emit(`Clientes a procesar: ${clientes.length}`);
+    const r = await automatizarVeps(clientes, emit);
+    emit(`\n=== RESUMEN VEPs ===`);
+    emit(`OK Exitosos     : ${r.ok.length}`);
+    emit(`Ya al dia       : ${r.yaPago.length}`);
+    emit(`Cambio de clave : ${(r.cambioClave || []).length}`);
+    emit(`Metodo no encontrado: ${(r.metodoNoEncontrado || []).length}`);
+    emit(`Saltados        : ${r.saltados.length}`);
+    emit(`Con error       : ${r.error.length}`);
+  } catch (e) { emit(`ERROR: ${e.message}`); }
+  finally { busy = false; emit('-- Tarea terminada --'); }
+});
+
+app.post('/api/whatsapp', async (req, res) => {
+  if (busy) return res.status(409).json({ ok: false, error: 'Ya hay tarea en curso.' });
+  busy = true;
+  const cuitsSel = Array.isArray(req.body?.cuits) ? req.body.cuits : null;
+  res.json({ ok: true, msg: 'Iniciando envio por WhatsApp...' });
+  try {
+    let clientes = await leerClientes();
+    if (cuitsSel) {
+      const antes = clientes.length;
+      clientes = filtrarPorCuits(clientes, cuitsSel);
+      emit(`Filtro: ${clientes.length} de ${antes} clientes seleccionados`);
+      clientes.forEach(c => emit(`  - ${c.Nombre} (${c.CUIT})`));
+    } else {
+      emit(`Sin filtro: TODOS los clientes (${clientes.length})`);
+    }
+    const r = await enviarVepsPorWhatsapp(clientes, emit);
+    emit(`\n=== RESUMEN WHATSAPP ===`);
+    emit(`OK Enviados : ${r.ok.length} -> ${JSON.stringify(r.ok)}`);
+    emit(`Saltados    : ${r.saltados.length} -> ${JSON.stringify(r.saltados)}`);
+    emit(`Sin tel     : ${r.sinTelefono.length} -> ${JSON.stringify(r.sinTelefono)}`);
+    emit(`Sin PDF     : ${r.sinPdf.length} -> ${JSON.stringify(r.sinPdf)}`);
+    emit(`Con error   : ${r.error.length} -> ${JSON.stringify(r.error)}`);
+  } catch (e) { emit(`ERROR: ${e.message}`); }
+  finally { busy = false; emit('-- Tarea terminada --'); }
+});
+
+app.post('/api/full', async (req, res) => {
+  if (busy) return res.status(409).json({ ok: false, error: 'Ya hay tarea en curso.' });
+  busy = true;
+  const cuitsSel = Array.isArray(req.body?.cuits) ? req.body.cuits : null;
+  res.json({ ok: true, msg: 'Iniciando flujo completo...' });
+  try {
+    let clientes = await leerClientes();
+    if (cuitsSel) {
+      const antes = clientes.length;
+      clientes = filtrarPorCuits(clientes, cuitsSel);
+      emit(`Filtro: ${clientes.length} de ${antes} clientes seleccionados`);
+    }
+    emit(`Clientes a procesar: ${clientes.length}`);
+    const rV = await automatizarVeps(clientes, emit);
+    emit(`\nVEPs: OK ${rV.ok.length} | Ya al dia ${rV.yaPago.length} | Saltados ${rV.saltados.length} | Errores ${rV.error.length}`);
+    const okSet = new Set(rV.ok);
+    const aMandar = clientes.filter(c => okSet.has(String(c.CUIT).trim()));
+    emit(`\nEnviando por WhatsApp a ${aMandar.length}...`);
+    const rW = await enviarVepsPorWhatsapp(aMandar, emit);
+    emit(`\n=== RESUMEN FLUJO COMPLETO ===`);
+    emit(`VEPs: OK ${rV.ok.length} / Ya al dia ${rV.yaPago.length} / Saltados ${rV.saltados.length} / Errores ${rV.error.length}`);
+    emit(`WhatsApp: OK ${rW.ok.length} / Sin tel ${rW.sinTelefono.length} / Sin PDF ${rW.sinPdf.length} / Errores ${rW.error.length}`);
+  } catch (e) { emit(`ERROR: ${e.message}`); }
+  finally { busy = false; emit('-- Tarea terminada --'); }
+});
+
+// ── ENDPOINTS PARA AUTÓNOMOS ──────────────────────────────────────
+app.post('/api/autonomos', async (req, res) => {
+  if (busy) return res.status(409).json({ ok: false, error: 'Ya hay tarea en curso.' });
+  busy = true;
+  const cuitsSel = Array.isArray(req.body?.cuits) ? req.body.cuits : null;
+  res.json({ ok: true, msg: 'Iniciando descarga de Autónomos...' });
+  try {
+    let clientes = await leerClientes();
+    if (cuitsSel) {
+      const antes = clientes.length;
+      clientes = filtrarPorCuits(clientes, cuitsSel);
+      emit(`Filtro: ${clientes.length} de ${antes} clientes seleccionados`);
+      clientes.forEach(c => emit(`  - ${c.Nombre} (${c.CUIT})`));
+    }
+    emit(`Clientes a procesar: ${clientes.length}`);
+    const r = await automatizarAutonomos(clientes, emit);
+    emit(`\n=== RESUMEN AUTÓNOMOS ===`);
+    emit(`OK Exitosos : ${r.ok.length} -> ${JSON.stringify(r.ok)}`);
+    emit(`Sin deuda   : ${r.yaPago.length} -> ${JSON.stringify(r.yaPago)}`);
+    emit(`Saltados    : ${r.saltados.length} -> ${JSON.stringify(r.saltados)}`);
+    emit(`Con error   : ${r.error.length} -> ${JSON.stringify(r.error)}`);
+  } catch (e) { emit(`ERROR: ${e.message}`); }
+  finally { busy = false; emit('-- Tarea terminada --'); }
+});
+
+app.post('/api/whatsapp-autonomos', async (req, res) => {
+  if (busy) return res.status(409).json({ ok: false, error: 'Ya hay tarea en curso.' });
+  busy = true;
+  const cuitsSel = Array.isArray(req.body?.cuits) ? req.body.cuits : null;
+  res.json({ ok: true, msg: 'Iniciando envío de Autónomos por WhatsApp...' });
+  try {
+    let clientes = await leerClientes();
+    if (cuitsSel) {
+      const antes = clientes.length;
+      clientes = filtrarPorCuits(clientes, cuitsSel);
+      emit(`Filtro: ${clientes.length} de ${antes} clientes seleccionados`);
+      clientes.forEach(c => emit(`  - ${c.Nombre} (${c.CUIT})`));
+    } else {
+      emit(`Sin filtro: TODOS los clientes (${clientes.length})`);
+    }
+    const r = await enviarVepsPorWhatsappAutonomos(clientes, emit);
+    emit(`\n=== RESUMEN WHATSAPP AUTÓNOMOS ===`);
+    emit(`OK Enviados : ${r.ok.length} -> ${JSON.stringify(r.ok)}`);
+    emit(`Saltados    : ${r.saltados.length} -> ${JSON.stringify(r.saltados)}`);
+    emit(`Sin tel     : ${r.sinTelefono.length} -> ${JSON.stringify(r.sinTelefono)}`);
+    emit(`Sin PDF     : ${r.sinPdf.length} -> ${JSON.stringify(r.sinPdf)}`);
+    emit(`Con error   : ${r.error.length} -> ${JSON.stringify(r.error)}`);
+  } catch (e) { emit(`ERROR: ${e.message}`); }
+  finally { busy = false; emit('-- Tarea terminada --'); }
+});
+
+app.post('/api/full-autonomos', async (req, res) => {
+  if (busy) return res.status(409).json({ ok: false, error: 'Ya hay tarea en curso.' });
+  busy = true;
+  const cuitsSel = Array.isArray(req.body?.cuits) ? req.body.cuits : null;
+  res.json({ ok: true, msg: 'Iniciando flujo completo de Autónomos...' });
+  try {
+    let clientes = await leerClientes();
+    if (cuitsSel) {
+      const antes = clientes.length;
+      clientes = filtrarPorCuits(clientes, cuitsSel);
+      emit(`Filtro: ${clientes.length} de ${antes} clientes seleccionados`);
+    }
+    emit(`Clientes a procesar: ${clientes.length}`);
+    const rA = await automatizarAutonomos(clientes, emit);
+    emit(`\nAutónomos: OK ${rA.ok.length} | Sin deuda ${rA.yaPago.length} | Saltados ${rA.saltados.length} | Errores ${rA.error.length}`);
+    const okSet = new Set(rA.ok);
+    const aMandar = clientes.filter(c => okSet.has(String(c.CUIT).trim()));
+    emit(`\nEnviando por WhatsApp a ${aMandar.length}...`);
+    const rW = await enviarVepsPorWhatsappAutonomos(aMandar, emit);
+    emit(`\n=== RESUMEN FLUJO COMPLETO AUTÓNOMOS ===`);
+    emit(`Autónomos: OK ${rA.ok.length} / Sin deuda ${rA.yaPago.length} / Saltados ${rA.saltados.length} / Errores ${rA.error.length}`);
+    emit(`WhatsApp: OK ${rW.ok.length} / Sin tel ${rW.sinTelefono.length} / Sin PDF ${rW.sinPdf.length} / Errores ${rW.error.length}`);
+  } catch (e) { emit(`ERROR: ${e.message}`); }
+  finally { busy = false; emit('-- Tarea terminada --'); }
+});
+
+app.get('/api/audit', async (req, res) => {
+  try {
+    const reporte = generarReporteAudit();
+    res.json({ ok: true, reporte });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+app.get('/api/audit/historial/:cuit', async (req, res) => {
+  try {
+    const { cuit } = req.params;
+    const historial = obtenerHistorialCliente(cuit);
+    res.json({ ok: true, cuit, historial });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+app.get('/api/audit/estadisticas', async (req, res) => {
+  try {
+    const estadisticas = obtenerEstadisticasClientes();
+    res.json({ ok: true, estadisticas });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+app.listen(PORT, async () => {
+  const url = `http://localhost:${PORT}`;
+  console.log(`\n  Panel corriendo en: ${url}\n  Abriendo navegador...\n`);
+  // Limpiar registros de auditoría muy antiguos al iniciar
+  try { limpiarAuditAntigua(30); } catch {}
+  try { await open(url); } catch {}
+});

@@ -1,0 +1,14 @@
+node_modules/
+veps_descargados/*.pdf
+logs/*.txt
+whatsapp_session/
+.DS_Store
+node_modules/
+veps_descargados/
+autonomos_descargados/
+logs/
+whatsapp_session/
+DEBEN/
+.DS_Store
+*.xlsx
+~$*.xlsx

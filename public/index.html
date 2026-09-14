@@ -1,0 +1,775 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Panel VEPs - ARCA + WhatsApp</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+    :root {
+      --bg: #0f172a; --panel: #1e293b; --panel-2: #0b1220;
+      --text: #e2e8f0; --muted: #94a3b8;
+      --primary: #38bdf8; --green: #22c55e; --red: #ef4444; --yellow: #eab308;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+           background: var(--bg); color: var(--text); min-height: 100vh; }
+    header { padding: 24px 32px; border-bottom: 1px solid var(--border);
+             display: flex; align-items: center; gap: 16px; }
+    header h1 { margin: 0; font-size: 20px; font-weight: 600; }
+    header .badge { background: var(--primary); color: #001220; font-size: 11px;
+                    font-weight: 700; padding: 3px 8px; border-radius: 999px; }
+    main { max-width: 1200px; margin: 0 auto; padding: 28px 32px;
+           display: grid; gap: 24px; grid-template-columns: 1fr 1fr; }
+    .card { background: var(--panel); border: 1px solid var(--border);
+            border-radius: 12px; padding: 20px; }
+    .card h2 { margin: 0 0 6px 0; font-size: 16px; font-weight: 600; }
+    .card p { margin: 0 0 16px 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+    .actions { display: flex; flex-direction: column; gap: 10px; }
+    button { cursor: pointer; font-family: inherit; font-size: 14px; font-weight: 600;
+             padding: 12px 18px; border-radius: 8px; border: none;
+             transition: transform 0.05s ease, opacity 0.15s ease; }
+    button:hover:not(:disabled) { opacity: 0.92; }
+    button:active:not(:disabled) { transform: translateY(1px); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary { background: var(--primary); color: #001220; }
+    .btn-green   { background: var(--green);   color: #052e10; }
+    .btn-yellow  { background: var(--yellow);  color: #2d2200; }
+    .btn-ghost   { background: transparent; color: var(--text); border: 1px solid var(--border); }
+    .btn-mini { padding: 6px 12px; font-size: 12px; }
+
+    .full { grid-column: 1 / -1; }
+    .logs { background: var(--panel-2); color: #cbd5e1;
+            font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
+            font-size: 12.5px; line-height: 1.5; padding: 14px 16px; border-radius: 8px;
+            height: 360px; overflow-y: auto; white-space: pre-wrap; border: 1px solid var(--border); }
+    .logs .ok  { color: #4ade80; }
+    .logs .err { color: #fca5a5; }
+    .logs .info{ color: #93c5fd; }
+
+    .clientes-tabla { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .clientes-tabla th, .clientes-tabla td { text-align: left; padding: 8px 10px;
+                                              border-bottom: 1px solid var(--border); }
+    .clientes-tabla th { color: var(--muted); font-weight: 600; font-size: 11px;
+                         text-transform: uppercase; letter-spacing: 0.04em; }
+    .clientes-tabla input[type="checkbox"] { width: 16px; height: 16px; cursor: pointer; accent-color: var(--primary); }
+    .clientes-tabla tr.seleccionada { background: rgba(56, 189, 248, 0.08); }
+    .status { font-size: 12px; color: var(--muted); margin-top: 8px; min-height: 16px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .row button { flex: 1 1 auto; }
+    .seleccion-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+                     padding: 10px 12px; background: var(--panel-2);
+                     border: 1px solid var(--border); border-radius: 8px; margin: 12px 0; }
+    .seleccion-info { color: var(--primary); font-weight: 600; font-size: 13px; }
+
+    .audit-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+                   gap: 12px; margin-bottom: 16px; }
+    .audit-stat { background: var(--panel-2); padding: 12px 14px;
+                  border-radius: 8px; border-left: 3px solid var(--primary); }
+    .audit-stat-label { color: var(--muted); font-size: 11px; text-transform: uppercase;
+                        letter-spacing: 0.04em; font-weight: 600; }
+    .audit-stat-value { font-size: 20px; font-weight: 700; margin-top: 4px; }
+    .audit-stat.ok .audit-stat-value { color: var(--green); border-left-color: var(--green); }
+    .audit-stat.err .audit-stat-value { color: var(--red); border-left-color: var(--red); }
+    .audit-stat.pending .audit-stat-value { color: var(--yellow); border-left-color: var(--yellow); }
+
+    .audit-list { margin-top: 14px; }
+    .audit-item { display: flex; justify-content: space-between; align-items: center;
+                  padding: 10px 12px; background: var(--panel-2); border-radius: 6px;
+                  margin-bottom: 8px; border-left: 3px solid var(--border); }
+    .audit-item.pendiente { border-left-color: var(--yellow); background: rgba(234, 179, 8, 0.08); }
+    .audit-item.ok { border-left-color: var(--green); background: rgba(34, 197, 94, 0.08); }
+    .audit-item-cuit { font-weight: 600; font-family: ui-monospace; }
+    .audit-item-date { color: var(--muted); font-size: 12px; }
+    .audit-empty { color: var(--muted); font-style: italic; padding: 20px 12px; text-align: center; }
+
+    .notification-banner { position: fixed; top: 0; left: 0; right: 0; z-index: 9999;
+                          background: linear-gradient(135deg, var(--red) 0%, #dc2626 100%);
+                          color: white; padding: 16px 32px; display: none;
+                          box-shadow: 0 4px 12px rgba(0,0,0,0.3); }
+    .notification-banner.show { display: flex; align-items: center; justify-content: space-between; }
+    .notification-banner h3 { margin: 0; font-size: 16px; font-weight: 700; }
+    .notification-banner p { margin: 4px 0 0; font-size: 14px; opacity: 0.9; }
+    .notification-banner button { background: rgba(255,255,255,0.2); border: 1px solid rgba(255,255,255,0.3);
+                                 color: white; padding: 8px 12px; border-radius: 6px; cursor: pointer;
+                                 transition: all 0.2s ease; }
+    .notification-banner button:hover { background: rgba(255,255,255,0.3); }
+    .close-banner { font-size: 20px; cursor: pointer; opacity: 0.7; margin-left: 16px; }
+
+    .historial-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+                      gap: 12px; margin-top: 14px; }
+    .historial-card { background: var(--panel-2); border: 1px solid var(--border);
+                     border-radius: 8px; padding: 14px; cursor: pointer;
+                     transition: all 0.2s ease; }
+    .historial-card:hover { background: var(--panel); border-color: var(--primary); }
+    .historial-cuit { font-family: ui-monospace; font-weight: 700; color: var(--primary); }
+    .historial-estado { font-size: 12px; margin-top: 6px; padding: 4px 8px;
+                       border-radius: 4px; display: inline-block; }
+    .historial-estado.completo { background: rgba(34, 197, 94, 0.15); color: var(--green); }
+    .historial-estado.pendiente { background: rgba(234, 179, 8, 0.15); color: var(--yellow); }
+    .historial-estado.sin-historial { background: rgba(148, 163, 184, 0.15); color: var(--muted); }
+    .historial-fecha { color: var(--muted); font-size: 12px; margin-top: 8px; }
+
+    .modal-backdrop { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+                     background: rgba(0,0,0,0.5); z-index: 9000; }
+    .modal-backdrop.show { display: flex; align-items: center; justify-content: center; }
+    .modal { background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+            padding: 24px; max-width: 600px; max-height: 80vh; overflow-y: auto;
+            box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1); }
+    .modal-header { display: flex; justify-content: space-between; align-items: center;
+                   margin-bottom: 16px; }
+    .modal-header h2 { margin: 0; font-size: 18px; }
+    .modal-close { background: none; border: none; color: var(--text); font-size: 24px;
+                  cursor: pointer; opacity: 0.7; }
+    .modal-close:hover { opacity: 1; }
+    .evento-linea { padding: 12px; border-left: 3px solid var(--border);
+                   margin-bottom: 12px; }
+    .evento-linea.descarga { border-left-color: var(--primary); background: rgba(56, 189, 248, 0.05); }
+    .evento-linea.envio { border-left-color: var(--green); background: rgba(34, 197, 94, 0.05); }
+    .evento-tiempo { color: var(--muted); font-size: 12px; }
+    .evento-estado { font-weight: 600; margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <!-- Notificación de pendientes -->
+  <div id="notificationBanner" class="notification-banner">
+    <div>
+      <h3>⚠️ VEPs pendientes de envío</h3>
+      <p id="notificationText"></p>
+    </div>
+    <button class="close-banner" onclick="cerrarNotificacion()">✕</button>
+  </div>
+
+  <!-- Modal de historial por cliente -->
+  <div id="modalHistorial" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>📋 Historial del cliente <span id="modalCuit" style="color: var(--primary); font-family: ui-monospace;"></span></h2>
+        <button class="modal-close" onclick="cerrarModalHistorial()">✕</button>
+      </div>
+      <div id="modalContenido" style="color: var(--muted);">Cargando...</div>
+    </div>
+  </div>
+
+  <header>
+    <h1>Panel de Automatización VEPs</h1>
+    <span class="badge">ARCA + WhatsApp</span>
+    <div style="margin-left: auto; display: flex; gap: 8px; align-items: center;">
+      <span style="color: var(--muted); font-size: 13px;">Tipo:</span>
+      <button id="btnToggleTipo" class="btn-ghost" style="padding: 6px 12px; font-size: 12px;">
+        📋 Monotributistas
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>1) Clientes (clientes_actualizado.xlsx)</h2>
+      <p>Verificá los datos y <strong>tildá los clientes</strong> a los que querés mandar el VEP por WhatsApp.</p>
+      <div class="actions">
+        <button class="btn-ghost" id="btnClientes">Cargar lista de clientes</button>
+      </div>
+      <div id="clientesArea" style="margin-top:14px;"></div>
+    </section>
+
+    <section class="card">
+      <h2>2) Acciones - Monotributistas</h2>
+      <p>Las acciones usan los clientes <strong>tildados</strong> en la tabla. Si no tildaste ninguno, se procesa la lista entera.</p>
+      <div class="actions">
+        <button class="btn-primary" id="btnVeps">▶ Descargar VEPs (ARCA)</button>
+        <button class="btn-green"   id="btnWhatsapp">✉ Enviar VEPs por WhatsApp</button>
+        <button class="btn-yellow"  id="btnFull">⚡ Flujo completo (VEPs + WhatsApp)</button>
+      </div>
+      <div class="status" id="status">Listo.</div>
+    </section>
+
+    <section class="card">
+      <h2>2b) Acciones - Autónomos</h2>
+      <p>Procedimiento para descargar VEPs de contribuyentes <strong>Autónomos</strong> (usa la misma selección de clientes).</p>
+      <div class="actions">
+        <button class="btn-primary" id="btnAutonomos">▶ Descargar Autónomos (CCMA)</button>
+        <button class="btn-green"   id="btnWhatsappAutonomos">✉ Enviar Autónomos por WhatsApp</button>
+        <button class="btn-yellow"  id="btnFullAutonomos">⚡ Flujo completo Autónomos</button>
+      </div>
+      <div class="status" id="statusAutonomos">Listo.</div>
+    </section>
+
+    <section class="card full">
+      <h2>✅ Auditoría de VEPs</h2>
+      <p>Comparación entre VEPs descargados y enviados. Identifica cuáles están pendientes de envío.</p>
+      <div id="auditArea" style="margin-top:14px;"></div>
+      <div class="row" style="margin-top:10px;">
+        <button class="btn-ghost" id="btnRefreshAudit">Actualizar auditoría</button>
+      </div>
+    </section>
+
+    <section class="card full">
+      <h2>📊 Historial por cliente</h2>
+      <p>Estado actual de cada cliente: cuándo se descargó, cuándo se envió, y si hay pendientes.</p>
+      <div style="margin-top: 8px; margin-bottom: 12px;">
+        <input type="text" id="filterHistorial" placeholder="Buscar por CUIT..."
+               style="padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px;
+                      background: var(--panel-2); color: var(--text); width: 100%; max-width: 250px;">
+      </div>
+      <div id="historialArea" style="margin-top:14px;"></div>
+      <div class="row" style="margin-top:10px;">
+        <button class="btn-ghost" id="btnRefreshHistorial">Actualizar historial</button>
+      </div>
+    </section>
+
+    <section class="card full">
+      <h2>Consola</h2>
+      <p>Logs en vivo de la ejecución actual.</p>
+      <div id="logs" class="logs">Esperando acciones…</div>
+      <div class="row" style="margin-top:10px;">
+        <button class="btn-ghost" id="btnLimpiar">Limpiar consola</button>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const logs = $('logs');
+    const status = $('status');
+
+    // ── Tipo de contribuyente ──────────────────────────────────────
+    let tipoActual = 'monotributista'; // 'monotributista' o 'autonomo'
+
+    function cambiarTipo() {
+      tipoActual = tipoActual === 'monotributista' ? 'autonomo' : 'monotributista';
+      const btn = $('btnToggleTipo');
+      btn.textContent = tipoActual === 'autonomo' ? '👤 Autónomos' : '📋 Monotributistas';
+      // Limpiar tabla
+      $('clientesArea').innerHTML = '<div class="audit-empty">Cargando clientes del nuevo tipo...</div>';
+    }
+
+    $('btnToggleTipo').addEventListener('click', () => {
+      cambiarTipo();
+      // Cargar clientes del nuevo tipo automáticamente
+      const endpoint = tipoActual === 'autonomo' ? '/api/autonomos-clientes' : '/api/clientes';
+      fetch(endpoint)
+        .then(r => r.json())
+        .then(j => {
+          if (j.ok) renderClientesTabla(j.clientes);
+          else status.textContent = 'Error: ' + j.error;
+        })
+        .catch(e => status.textContent = 'Error: ' + e.message);
+    });
+
+    // ── Logs ──────────────────────────────────────────────────────
+    function appendLog(line) {
+      const cls = /OK|exitoso|listo|✓|enviado a/i.test(line) ? 'ok'
+                : /ERROR|error|fall|✗|SALTADO|no encontr/i.test(line) ? 'err'
+                : /\[\d\/\d\]|Procesando|Iniciando|Abriendo|Filtro/i.test(line) ? 'info' : '';
+      const span = document.createElement('span');
+      if (cls) span.className = cls;
+      span.textContent = line + '\n';
+      logs.appendChild(span);
+      logs.scrollTop = logs.scrollHeight;
+    }
+    const ev = new EventSource('/api/logs');
+    ev.onmessage = (e) => {
+      try { const { msg } = JSON.parse(e.data); if (msg) appendLog(msg); } catch {}
+    };
+
+    function setBusy(yes, msg = '', target = 'monotributo') {
+      const btns = target === 'autonomo'
+        ? ['btnAutonomos','btnWhatsappAutonomos','btnFullAutonomos']
+        : ['btnVeps','btnWhatsapp','btnFull'];
+      const statusEl = target === 'autonomo' ? $('statusAutonomos') : status;
+      btns.forEach(id => $(id) && ($(id).disabled = yes));
+      statusEl.textContent = msg || (yes ? 'Trabajando…' : 'Listo.');
+    }
+
+    // ── Selección de clientes ────────────────────────────────────
+    let clientesData = [];  // cache de la última carga
+
+    function actualizarContadorSeleccion() {
+      const checks = document.querySelectorAll('.chk-cliente:checked');
+      const total = document.querySelectorAll('.chk-cliente').length;
+      const info = $('selInfo');
+      if (info) info.textContent = `${checks.length} de ${total} seleccionados`;
+    }
+
+    function obtenerCuitsSeleccionados() {
+      const checks = document.querySelectorAll('.chk-cliente:checked');
+      return Array.from(checks).map(c => c.value);
+    }
+
+    function renderClientesTabla(cs) {
+      clientesData = cs;
+      const procesables = cs.filter(c => !c.saltar).length;
+      const saltados = cs.filter(c => c.saltar).length;
+      const sinTel = cs.filter(c => !c.saltar && c.sinTelefono).length;
+
+      const html = `
+        <div style="margin-bottom:10px;font-size:12px;color:var(--muted)">
+          <span style="color:#4ade80">✓ ${procesables} procesables</span> ·
+          <span style="color:#fbbf24">⚠ ${sinTel} sin teléfono</span> ·
+          <span style="color:#fca5a5">✗ ${saltados} saltados</span>
+        </div>
+
+        <div class="seleccion-bar">
+          <button class="btn-ghost btn-mini" id="btnSelTodos">Seleccionar todos</button>
+          <button class="btn-ghost btn-mini" id="btnSelNinguno">Deseleccionar todos</button>
+          <button class="btn-ghost btn-mini" id="btnSelConTel">Solo con teléfono</button>
+          <span class="seleccion-info" id="selInfo" style="margin-left:auto"></span>
+        </div>
+
+        <table class="clientes-tabla">
+          <thead><tr>
+            <th><input type="checkbox" id="chkHeader" title="Seleccionar todos"></th>
+            <th>#</th><th>Estado</th><th>Nombre</th><th>CUIT</th><th>Teléfono</th><th>Método</th>
+          </tr></thead>
+          <tbody>
+            ${cs.map((c,i) => {
+              const disabled = c.saltar ? 'disabled' : '';
+              const rowStyle = c.saltar
+                ? 'opacity:0.5;text-decoration:line-through;'
+                : (c.sinTelefono ? 'color:#fbbf24;' : '');
+              const estado = c.saltar
+                ? `<span style="color:#fca5a5" title="${c.razonSaltar}">✗ saltar</span>`
+                : (c.sinTelefono ? '<span style="color:#fbbf24">⚠ sin tel</span>'
+                                 : '<span style="color:#4ade80">✓ ok</span>');
+              return `<tr style="${rowStyle}" data-cuit="${c.CUIT}">
+                <td><input type="checkbox" class="chk-cliente" value="${c.CUIT}" ${disabled}></td>
+                <td>${i+1}</td>
+                <td>${estado}</td>
+                <td>${c.Nombre || ''}</td>
+                <td>${c.CUIT || ''}</td>
+                <td>${c['Teléfono'] || ''}</td>
+                <td>${c['Método de Pago'] || ''}</td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      `;
+      $('clientesArea').innerHTML = html;
+
+      // Listeners
+      $('btnSelTodos').onclick = () => {
+        document.querySelectorAll('.chk-cliente:not(:disabled)').forEach(c => c.checked = true);
+        document.querySelectorAll('tr[data-cuit]').forEach(r => {
+          const cb = r.querySelector('.chk-cliente');
+          if (cb && cb.checked) r.classList.add('seleccionada');
+        });
+        actualizarContadorSeleccion();
+      };
+      $('btnSelNinguno').onclick = () => {
+        document.querySelectorAll('.chk-cliente').forEach(c => c.checked = false);
+        document.querySelectorAll('tr[data-cuit]').forEach(r => r.classList.remove('seleccionada'));
+        actualizarContadorSeleccion();
+      };
+      $('btnSelConTel').onclick = () => {
+        document.querySelectorAll('.chk-cliente').forEach((c, i) => {
+          const cli = cs[i];
+          c.checked = !cli.saltar && !cli.sinTelefono;
+          const tr = c.closest('tr');
+          if (tr) tr.classList.toggle('seleccionada', c.checked);
+        });
+        actualizarContadorSeleccion();
+      };
+      $('chkHeader').onclick = (e) => {
+        document.querySelectorAll('.chk-cliente:not(:disabled)').forEach(c => c.checked = e.target.checked);
+        document.querySelectorAll('tr[data-cuit]').forEach(r => {
+          const cb = r.querySelector('.chk-cliente');
+          if (cb) r.classList.toggle('seleccionada', cb.checked);
+        });
+        actualizarContadorSeleccion();
+      };
+      document.querySelectorAll('.chk-cliente').forEach(cb => {
+        cb.onclick = () => {
+          cb.closest('tr').classList.toggle('seleccionada', cb.checked);
+          actualizarContadorSeleccion();
+        };
+      });
+
+      actualizarContadorSeleccion();
+      status.textContent = `${cs.length} cliente(s) cargado(s). Tildá los que querés procesar.`;
+    }
+
+    $('btnClientes').addEventListener('click', async () => {
+      const endpoint = tipoActual === 'autonomo' ? '/api/autonomos-clientes' : '/api/clientes';
+      const r = await fetch(endpoint);
+      const j = await r.json();
+      if (!j.ok) { status.textContent = 'Error: ' + j.error; return; }
+      renderClientesTabla(j.clientes);
+    });
+
+    // ── Acciones (post con CUITs seleccionados) ──────────────────
+    async function postJSON(url, body) {
+      const r = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body || {}),
+      });
+      const j = await r.json().catch(() => ({}));
+      return { status: r.status, body: j };
+    }
+
+    function bodyConSeleccion() {
+      const cuits = obtenerCuitsSeleccionados();
+      return cuits.length > 0 ? { cuits } : {};
+    }
+
+    function confirmarSiPocos(accion) {
+      const cuits = obtenerCuitsSeleccionados();
+      if (cuits.length === 0 && clientesData.length > 0) {
+        return confirm(`No tildaste a nadie en la lista. ¿Querés ${accion} para TODOS los ${clientesData.length} clientes?`);
+      }
+      if (cuits.length > 0) {
+        const nombres = cuits.map(cu => {
+          const c = clientesData.find(x => String(x.CUIT) === String(cu));
+          return c ? c.Nombre : cu;
+        });
+        return confirm(`Vas a ${accion} para:\n\n${nombres.join('\n')}\n\n¿Confirmás?`);
+      }
+      return true;
+    }
+
+
+    $('btnLimpiar').addEventListener('click', () => { logs.textContent = ''; });
+
+    // ── Auditoría ──────────────────────────────────────────────────
+    async function cargarAudit() {
+      try {
+        const r = await fetch('/api/audit');
+        const j = await r.json();
+        if (!j.ok) { console.error('Error en auditoría:', j.error); return; }
+        mostrarAudit(j.reporte);
+      } catch (e) {
+        console.error('Error cargando auditoría:', e);
+      }
+    }
+
+    function mostrarAudit(reporte) {
+      const area = $('auditArea');
+      if (!reporte || !reporte.descargados || reporte.descargados.length === 0) {
+        area.innerHTML = '<div class="audit-empty">Sin registros de auditoría aún.</div>';
+        return;
+      }
+
+      const { totalDescargados, totalEnviados, totalNoEnviados, noEnviados } = reporte;
+
+      let html = `
+        <div class="audit-stats">
+          <div class="audit-stat ok">
+            <div class="audit-stat-label">Descargados</div>
+            <div class="audit-stat-value">${totalDescargados}</div>
+          </div>
+          <div class="audit-stat ok">
+            <div class="audit-stat-label">Enviados</div>
+            <div class="audit-stat-value">${totalEnviados}</div>
+          </div>
+          <div class="audit-stat ${totalNoEnviados > 0 ? 'pending' : 'ok'}">
+            <div class="audit-stat-label">Pendientes</div>
+            <div class="audit-stat-value">${totalNoEnviados}</div>
+          </div>
+        </div>
+      `;
+
+      if (totalNoEnviados > 0) {
+        html += '<h3 style="margin: 12px 0 6px; font-size: 14px; color: var(--yellow);">VEPs descargados pero NO enviados:</h3>';
+        html += '<div class="audit-list">';
+        for (const item of noEnviados) {
+          const fecha = new Date(item.descargada).toLocaleString('es-AR', {
+            year: 'numeric', month: '2-digit', day: '2-digit',
+            hour: '2-digit', minute: '2-digit'
+          });
+          html += `
+            <div class="audit-item pendiente">
+              <div>
+                <div class="audit-item-cuit">CUIT: ${item.cuit}</div>
+                <div class="audit-item-date">Descargado: ${fecha}</div>
+              </div>
+              <button class="btn-ghost btn-mini" onclick="reenviarVepACliente('${item.cuit}')">
+                Reenviar
+              </button>
+            </div>
+          `;
+        }
+        html += '</div>';
+      } else {
+        html += '<div class="audit-empty">✓ Todos los VEPs descargados han sido enviados.</div>';
+      }
+
+      area.innerHTML = html;
+    }
+
+    async function reenviarVepACliente(cuit) {
+      if (!confirm(`¿Reenviar VEP del CUIT ${cuit} por WhatsApp?`)) return;
+      // Nota: esto requeriría una nueva funcionalidad en el backend
+      // Por ahora, mostramos un mensaje informativo
+      alert(`Funcionalidad de reenvío individual próximamente. Por ahora, usa "Enviar VEPs por WhatsApp" seleccionando este cliente.`);
+    }
+
+    $('btnRefreshAudit').addEventListener('click', cargarAudit);
+
+    // Cargar auditoría al iniciar
+    cargarAudit();
+
+    // ── Notificación de pendientes ─────────────────────────────────
+    function mostrarNotificacionPendientes(cantidad, cuits) {
+      const banner = $('notificationBanner');
+      const texto = $('notificationText');
+      texto.textContent = `${cantidad} VEP(s) descargado(s) pero no enviado(s). CUITs: ${cuits.join(', ')}`;
+      banner.classList.add('show');
+      // Auto-cerrar en 15 segundos
+      setTimeout(() => cerrarNotificacion(), 15000);
+    }
+
+    function cerrarNotificacion() {
+      const banner = $('notificationBanner');
+      banner.classList.remove('show');
+    }
+
+    // ── Historial por cliente ──────────────────────────────────────
+    let estadisticasCache = [];
+
+    async function cargarHistorial() {
+      try {
+        const r = await fetch('/api/audit/estadisticas');
+        const j = await r.json();
+        if (!j.ok) { console.error('Error en historial:', j.error); return; }
+        estadisticasCache = j.estadisticas || [];
+        mostrarHistorial(estadisticasCache);
+      } catch (e) {
+        console.error('Error cargando historial:', e);
+      }
+    }
+
+    function mostrarHistorial(datos) {
+      const area = $('historialArea');
+      if (!datos || datos.length === 0) {
+        area.innerHTML = '<div class="audit-empty">Sin historial de clientes aún.</div>';
+        return;
+      }
+
+      let html = '<div class="historial-grid">';
+      for (const cliente of datos) {
+        const estado = cliente.estado;
+        const estadoTexto = estado === 'completo' ? '✅ Completo'
+                          : estado === 'pendiente' ? '⚠️ Pendiente'
+                          : '⊘ Sin historial';
+
+        const ultDesc = cliente.ultimaDescarga
+          ? new Date(cliente.ultimaDescarga).toLocaleString('es-AR', {
+              year: 'numeric', month: '2-digit', day: '2-digit',
+              hour: '2-digit', minute: '2-digit'
+            })
+          : '-';
+
+        html += `
+          <div class="historial-card" onclick="abrirModalHistorial('${cliente.cuit}')">
+            <div class="historial-cuit">${cliente.cuit}</div>
+            <div class="historial-estado ${estado}">${estadoTexto}</div>
+            <div class="historial-fecha">
+              Descargas: ${cliente.totalDescargas} | Enviados: ${cliente.totalEnviados}
+            </div>
+            <div class="historial-fecha">
+              Última descarga: ${ultDesc}
+            </div>
+          </div>
+        `;
+      }
+      html += '</div>';
+      area.innerHTML = html;
+    }
+
+    function filtrarHistorial() {
+      const busqueda = $('filterHistorial').value.toLowerCase().trim();
+      if (!busqueda) {
+        mostrarHistorial(estadisticasCache);
+        return;
+      }
+      const filtrados = estadisticasCache.filter(c => c.cuit.includes(busqueda));
+      mostrarHistorial(filtrados);
+    }
+
+    async function abrirModalHistorial(cuit) {
+      const modal = $('modalHistorial');
+      const contenido = $('modalContenido');
+      const cuaitSpan = $('modalCuit');
+
+      cuaitSpan.textContent = cuit;
+      contenido.innerHTML = 'Cargando historial...';
+      modal.classList.add('show');
+
+      try {
+        const r = await fetch(`/api/audit/historial/${cuit}`);
+        const j = await r.json();
+        if (!j.ok) {
+          contenido.innerHTML = `<div class="audit-empty">Error: ${j.error}</div>`;
+          return;
+        }
+
+        const historial = j.historial || [];
+        if (historial.length === 0) {
+          contenido.innerHTML = '<div class="audit-empty">Sin eventos registrados.</div>';
+          return;
+        }
+
+        let html = '';
+        for (const evento of historial) {
+          const fechaDesc = new Date(evento.descargada).toLocaleString('es-AR', {
+            year: 'numeric', month: '2-digit', day: '2-digit',
+            hour: '2-digit', minute: '2-digit', second: '2-digit'
+          });
+
+          html += `
+            <div class="evento-linea descarga">
+              <div class="evento-tiempo">📥 Descargado: ${fechaDesc}</div>
+              <div class="evento-estado">
+                ${evento.enviada
+                  ? `✅ Enviado: ${new Date(evento.enviada).toLocaleString('es-AR', {
+                      year: 'numeric', month: '2-digit', day: '2-digit',
+                      hour: '2-digit', minute: '2-digit', second: '2-digit'
+                    })}`
+                  : '⏳ Pendiente de envío'}
+              </div>
+            </div>
+          `;
+        }
+        contenido.innerHTML = html;
+      } catch (e) {
+        contenido.innerHTML = `<div class="audit-empty">Error: ${e.message}</div>`;
+      }
+    }
+
+    function cerrarModalHistorial() {
+      const modal = $('modalHistorial');
+      modal.classList.remove('show');
+    }
+
+    // Cerrar modal al hacer click fuera
+    $('modalHistorial').addEventListener('click', (e) => {
+      if (e.target === $('modalHistorial')) cerrarModalHistorial();
+    });
+
+    $('filterHistorial').addEventListener('input', filtrarHistorial);
+    $('btnRefreshHistorial').addEventListener('click', cargarHistorial);
+
+    // Cargar historial al iniciar
+    cargarHistorial();
+
+    // ── Integración: mostrar notificación después de envío ─────────
+    function suscribirseAlFinConNotif(callback) {
+      const handler = (e) => {
+        try {
+          const { msg } = JSON.parse(e.data);
+          if (/Tarea terminada/.test(msg || '')) {
+            // Esperar un momento y cargar auditoría para ver si quedan pendientes
+            setTimeout(async () => {
+              const r = await fetch('/api/audit');
+              const j = await r.json();
+              if (j.ok && j.reporte) {
+                const { totalNoEnviados, noEnviados } = j.reporte;
+                if (totalNoEnviados > 0) {
+                  const cuits = noEnviados.map(x => x.cuit);
+                  mostrarNotificacionPendientes(totalNoEnviados, cuits);
+                }
+                // Actualizar auditoría y historial
+                cargarAudit();
+                cargarHistorial();
+              }
+              callback();
+              ev.removeEventListener('message', handler);
+            }, 1000);
+          }
+        } catch {}
+      };
+      ev.addEventListener('message', handler);
+    }
+
+    // Reemplazar suscripción anterior
+    $('btnVeps').addEventListener('click', async () => {
+      if (tipoActual !== 'monotributista') { alert('Cambia a Monotributistas antes de usar este botón'); return; }
+      if (!confirmarSiPocos('descargar VEPs')) return;
+      setBusy(true, 'Iniciando descarga de VEPs…');
+      const { status: st, body } = await postJSON('/api/veps', bodyConSeleccion());
+      if (st !== 200) { setBusy(false, 'Error: ' + (body.error || st)); return; }
+      suscribirseAlFinConNotif(() => setBusy(false, 'Listo.'));
+    });
+
+    $('btnWhatsapp').addEventListener('click', async () => {
+      if (tipoActual !== 'monotributista') { alert('Cambia a Monotributistas antes de usar este botón'); return; }
+      if (!confirmarSiPocos('enviar por WhatsApp')) return;
+      setBusy(true, 'Iniciando WhatsApp Web…');
+      const { status: st, body } = await postJSON('/api/whatsapp', bodyConSeleccion());
+      if (st !== 200) { setBusy(false, 'Error: ' + (body.error || st)); return; }
+      suscribirseAlFinConNotif(() => setBusy(false, 'Listo.'));
+    });
+
+    $('btnFull').addEventListener('click', async () => {
+      if (tipoActual !== 'monotributista') { alert('Cambia a Monotributistas antes de usar este botón'); return; }
+      if (!confirmarSiPocos('hacer flujo completo')) return;
+      setBusy(true, 'Flujo completo en marcha…');
+      const { status: st, body } = await postJSON('/api/full', bodyConSeleccion());
+      if (st !== 200) { setBusy(false, 'Error: ' + (body.error || st)); return; }
+      suscribirseAlFinConNotif(() => setBusy(false, 'Listo.'));
+    });
+
+    // ── LISTENERS PARA AUTÓNOMOS ──────────────────────────────────
+    function suscribirseAlFinAutonomos(callback, tipo = 'desc') {
+      const handler = (e) => {
+        try {
+          const { msg } = JSON.parse(e.data);
+          if (/Tarea terminada/.test(msg || '')) {
+            setTimeout(async () => {
+              const r = await fetch('/api/audit');
+              const j = await r.json();
+              if (j.ok && j.reporte) {
+                const { totalNoEnviados, noEnviados } = j.reporte;
+                if (totalNoEnviados > 0 && tipo === 'envio') {
+                  const cuits = noEnviados.map(x => x.cuit);
+                  mostrarNotificacionPendientes(totalNoEnviados, cuits);
+                }
+                cargarAudit();
+                cargarHistorial();
+              }
+              callback();
+              ev.removeEventListener('message', handler);
+            }, 1000);
+          }
+        } catch {}
+      };
+      ev.addEventListener('message', handler);
+    }
+
+    // Función auxiliar para obtener endpoint correcto
+    function obtenerEndpoint(accion) {
+      if (tipoActual === 'autonomo') {
+        return `/api/${accion}-autonomos`;
+      }
+      return `/api/${accion}`;
+    }
+
+    $('btnAutonomos').addEventListener('click', async () => {
+      if (tipoActual !== 'autonomo') { alert('Cambia a Autónomos antes de usar este botón'); return; }
+      if (!confirmarSiPocos('descargar autónomos')) return;
+      setBusy(true, 'Iniciando descarga de Autónomos…', 'autonomo');
+      const { status: st, body } = await postJSON(obtenerEndpoint('autonomos'), bodyConSeleccion());
+      if (st !== 200) { setBusy(false, 'Error: ' + (body.error || st), 'autonomo'); return; }
+      suscribirseAlFinAutonomos(() => setBusy(false, 'Listo.', 'autonomo'));
+    });
+
+    $('btnWhatsappAutonomos').addEventListener('click', async () => {
+      if (tipoActual !== 'autonomo') { alert('Cambia a Autónomos antes de usar este botón'); return; }
+      if (!confirmarSiPocos('enviar autónomos por WhatsApp')) return;
+      setBusy(true, 'Iniciando WhatsApp Web (Autónomos)…', 'autonomo');
+      const { status: st, body } = await postJSON(obtenerEndpoint('whatsapp'), bodyConSeleccion());
+      if (st !== 200) { setBusy(false, 'Error: ' + (body.error || st), 'autonomo'); return; }
+      suscribirseAlFinAutonomos(() => setBusy(false, 'Listo.', 'autonomo'), 'envio');
+    });
+
+    $('btnFullAutonomos').addEventListener('click', async () => {
+      if (tipoActual !== 'autonomo') { alert('Cambia a Autónomos antes de usar este botón'); return; }
+      if (!confirmarSiPocos('hacer flujo completo de autónomos')) return;
+      setBusy(true, 'Flujo completo autónomos en marcha…', 'autonomo');
+      const { status: st, body } = await postJSON(obtenerEndpoint('full'), bodyConSeleccion());
+      if (st !== 200) { setBusy(false, 'Error: ' + (body.error || st), 'autonomo'); return; }
+      suscribirseAlFinAutonomos(() => setBusy(false, 'Listo.', 'autonomo'), 'envio');
+    });
+  </script>
+</body>
+</html>
