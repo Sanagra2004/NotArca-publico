@@ -16,6 +16,8 @@
            background: var(--bg); color: var(--text); min-height: 100vh; }
     header { padding: 18px clamp(20px, 5vw, 64px); background: var(--navy); color: white;
              display: flex; align-items: center; gap: 16px; box-shadow: 0 3px 14px rgba(20,33,61,.16); }
+    header.hidden, main.hidden { display: none; }
+    .tipo-panel.hidden { display: none; }
     header h1 { margin: 0; font-size: 21px; font-weight: 700; }
     header .badge { background: #dbeafe; color: #1d4ed8; font-size: 11px;
                     font-weight: 700; padding: 3px 8px; border-radius: 999px; }
@@ -37,6 +39,68 @@
     .btn-yellow  { background: var(--yellow);  color: #2d2200; }
     .btn-ghost   { background: white; color: #334155; border: 1px solid var(--border); }
     .btn-mini { padding: 6px 12px; font-size: 12px; }
+
+    .welcome-screen { min-height: 100vh; display: flex; align-items: center; justify-content: center;
+                      padding: 32px 20px; position: relative; overflow: hidden;
+                      background: var(--bg); isolation: isolate; }
+    .welcome-video { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%;
+                     object-fit: cover; object-position: center; }
+    .welcome-screen::after { content: ""; position: absolute; inset: 0; z-index: -1;
+                             background: linear-gradient(135deg, rgba(15, 23, 42, 0.9), rgba(15, 23, 42, 0.72)); }
+    .welcome-screen::before { content: ""; position: absolute; border-radius: 999px;
+                      filter: blur(1px); pointer-events: none; opacity: 0.45; }
+    .welcome-screen::before { width: 260px; height: 260px; background: rgba(56, 189, 248, 0.08);
+                              top: -90px; left: -80px; z-index: -1; }
+    .welcome-content { width: min(920px, 100%); text-align: center; position: relative; z-index: 1; }
+    .welcome-kicker { color: var(--primary); font-size: 12px; font-weight: 700; letter-spacing: 0.18em;
+                      text-transform: uppercase; margin-bottom: 16px; }
+    .welcome-content h1 { margin: 0; font-size: clamp(32px, 6vw, 58px); line-height: 1.05;
+                          letter-spacing: -0.04em; }
+    .welcome-content > p { color: var(--muted); font-size: 16px; line-height: 1.6;
+                           max-width: 570px; margin: 18px auto 34px; }
+    .welcome-credits { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0;
+                       padding: 20px 24px 18px; text-align: center;
+                       background: linear-gradient(180deg, transparent 0%, rgba(7, 13, 27, 0.82) 34%,
+                       rgba(7, 13, 27, 0.98) 100%); animation: credits-rise 1.35s ease-out both; }
+    .welcome-credits p { margin: 0; color: #cbd5e1; font-size: 12px; line-height: 1.65; }
+    .welcome-credits strong { color: var(--primary); font-weight: 700; }
+    .welcome-credits a { color: #bae6fd; text-decoration: none; font-weight: 600;
+                         transition: color 0.2s ease; }
+    .welcome-credits a:hover, .welcome-credits a:focus-visible { color: white; text-decoration: underline; }
+    .welcome-credits .thanks { display: block; margin-top: 2px; color: var(--muted); font-size: 11px;
+                               letter-spacing: 0.04em; }
+    @keyframes credits-rise {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .welcome-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px;
+                       max-width: 720px; margin: 0 auto; }
+    .welcome-option { text-align: left; position: relative; overflow: hidden; min-height: 190px;
+                      padding: 24px; border-radius: 16px; border: 1px solid var(--border);
+                      background: linear-gradient(145deg, rgba(30, 41, 59, 0.96), rgba(11, 18, 32, 0.96));
+                      color: var(--text); transition: transform 0.25s ease, border-color 0.25s ease,
+                      box-shadow 0.25s ease, background 0.25s ease; }
+    .welcome-option::after { content: "→"; position: absolute; right: 22px; bottom: 16px; color: var(--muted);
+                             font-size: 25px; transition: transform 0.25s ease, color 0.25s ease; }
+    .welcome-option:hover:not(:disabled), .welcome-option:focus-visible:not(:disabled) {
+      transform: translateY(-8px) scale(1.015); border-color: var(--primary);
+      background: linear-gradient(145deg, rgba(30, 41, 59, 1), rgba(14, 48, 70, 0.96));
+      box-shadow: 0 18px 35px rgba(2, 8, 23, 0.42), 0 0 0 1px rgba(56, 189, 248, 0.12);
+      outline: none; }
+    .welcome-option:hover::after, .welcome-option:focus-visible::after { transform: translateX(6px); color: var(--primary); }
+    .welcome-option.autonomos:hover:not(:disabled), .welcome-option.autonomos:focus-visible:not(:disabled) {
+      border-color: var(--green); background: linear-gradient(145deg, rgba(30, 41, 59, 1), rgba(10, 55, 40, 0.96)); }
+    .welcome-option.autonomos:hover::after, .welcome-option.autonomos:focus-visible::after { color: var(--green); }
+    .welcome-icon { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 12px;
+                    background: rgba(56, 189, 248, 0.14); color: var(--primary); font-size: 23px;
+                    margin-bottom: 20px; }
+    .welcome-option.autonomos .welcome-icon { background: rgba(34, 197, 94, 0.14); color: var(--green); }
+    .welcome-option strong { display: block; font-size: 18px; margin-bottom: 8px; }
+    .welcome-option span { display: block; color: var(--muted); font-size: 13px; line-height: 1.5;
+                           max-width: 260px; }
+    .welcome-option .welcome-icon { display: grid; }
+    .back-home { margin-top: 0; display: none; }
+    .back-home.visible { display: inline-flex; }
 
     .full { grid-column: 1 / -1; }
     .logs { background: var(--panel-2); color: #cbd5e1;
@@ -142,9 +206,49 @@
       .full, .hero { grid-column: 1; }
       header { flex-wrap: wrap; }
     }
+    @media (prefers-reduced-motion: reduce) {
+      .welcome-option, .welcome-option::after, .welcome-credits { transition: none; animation: none; }
+      .welcome-option:hover:not(:disabled), .welcome-option:focus-visible:not(:disabled) { transform: none; }
+    }
+    @media (max-width: 640px) {
+      .welcome-screen { padding: 24px 16px; }
+      .welcome-options { grid-template-columns: 1fr; }
+      .welcome-option { min-height: 160px; }
+      header { padding: 18px 20px; flex-wrap: wrap; }
+      main { padding: 22px 16px; grid-template-columns: 1fr; }
+      .welcome-credits { padding: 18px 16px 14px; }
+    }
   </style>
 </head>
 <body>
+  <section id="welcomeScreen" class="welcome-screen" aria-labelledby="welcomeTitle">
+    <video class="welcome-video" autoplay muted loop playsinline preload="metadata" aria-hidden="true">
+      <source src="/red-de-nodos.mp4" type="video/mp4">
+    </video>
+    <div class="welcome-content">
+      <div class="welcome-kicker">Panel de gestión</div>
+      <h1 id="welcomeTitle">Bienvenido a NotArca</h1>
+      <p>Elegí el tipo de contribuyente para comenzar a gestionar VEPs, envíos por WhatsApp y el seguimiento de tus clientes.</p>
+      <div class="welcome-options">
+        <button class="welcome-option" id="btnWelcomeMonotributo" type="button">
+          <span class="welcome-icon" aria-hidden="true">📋</span>
+          <strong>Monotributistas</strong>
+          <span>Gestioná VEPs y notificaciones de tus clientes monotributistas.</span>
+        </button>
+        <button class="welcome-option autonomos" id="btnWelcomeAutonomos" type="button">
+          <span class="welcome-icon" aria-hidden="true">👤</span>
+          <strong>Autónomos</strong>
+          <span>Accedé a la gestión de autónomos y sus obligaciones mensuales.</span>
+        </button>
+      </div>
+    </div>
+    <footer class="welcome-credits">
+      <p>Desarrollado por <strong>Santiago Agramunt</strong> · Dudas y consultas:
+        <a href="tel:+542230000000">+54 223 0000000</a></p>
+      <span class="thanks">Gracias por utilizar NotArca</span>
+    </footer>
+  </section>
+
   <!-- Notificación de pendientes -->
   <div id="notificationBanner" class="notification-banner">
     <div>
@@ -165,7 +269,7 @@
     </div>
   </div>
 
-  <header>
+  <header id="appHeader" class="hidden">
     <h1>Panel de Automatización VEPs</h1>
     <span class="badge">ARCA + WhatsApp</span>
     <div style="margin-left: auto; display: flex; gap: 8px; align-items: center;">
@@ -173,10 +277,11 @@
       <button id="btnToggleTipo" class="btn-ghost" style="padding: 6px 12px; font-size: 12px;">
         📋 Monotributistas
       </button>
+      <button id="btnBackHome" class="btn-ghost back-home" type="button" title="Volver al inicio">⌂ Inicio</button>
     </div>
   </header>
 
-  <main>
+  <main id="appMain" class="hidden">
     <section class="hero">
       <div class="eyebrow">Gestión profesional de obligaciones</div>
       <h2>Panel de trabajo contable</h2>
@@ -193,7 +298,7 @@
       <div id="clientesArea" style="margin-top:14px;"></div>
     </section>
 
-    <section class="card">
+    <section class="card tipo-panel" data-tipo-panel="monotributista">
       <div class="section-kicker">Operaciones</div>
       <h2>2) Acciones - Monotributistas</h2>
       <p>Las acciones usan los clientes <strong>tildados</strong> en la tabla. Si no tildaste ninguno, se procesa la lista entera.</p>
@@ -205,7 +310,7 @@
       <div class="status" id="status">Listo.</div>
     </section>
 
-    <section class="card">
+    <section class="card tipo-panel" data-tipo-panel="autonomo">
       <div class="section-kicker">Módulo independiente</div>
       <h2>2b) Acciones - Autónomos</h2>
       <p>Procedimiento para descargar VEPs de contribuyentes <strong>Autónomos</strong> (usa la misma selección de clientes).</p>
@@ -258,25 +363,43 @@
     // ── Tipo de contribuyente ──────────────────────────────────────
     let tipoActual = 'monotributista'; // 'monotributista' o 'autonomo'
 
-    function cambiarTipo() {
-      tipoActual = tipoActual === 'monotributista' ? 'autonomo' : 'monotributista';
-      const btn = $('btnToggleTipo');
-      btn.textContent = tipoActual === 'autonomo' ? '👤 Autónomos' : '📋 Monotributistas';
-      // Limpiar tabla
+    async function cargarClientesTipo() {
+      const endpoint = tipoActual === 'autonomo' ? '/api/autonomos-clientes' : '/api/clientes';
       $('clientesArea').innerHTML = '<div class="audit-empty">Cargando clientes del nuevo tipo...</div>';
+      try {
+        const r = await fetch(endpoint);
+        const j = await r.json();
+        if (j.ok) renderClientesTabla(j.clientes);
+        else status.textContent = 'Error: ' + j.error;
+      } catch (e) {
+        status.textContent = 'Error: ' + e.message;
+      }
     }
 
+    function mostrarPanel(tipo) {
+      tipoActual = tipo;
+      const btn = $('btnToggleTipo');
+      btn.textContent = tipoActual === 'autonomo' ? '👤 Autónomos' : '📋 Monotributistas';
+      document.querySelectorAll('[data-tipo-panel]').forEach(panel => {
+        panel.classList.toggle('hidden', panel.dataset.tipoPanel !== tipoActual);
+      });
+      $('welcomeScreen').style.display = 'none';
+      $('appHeader').classList.remove('hidden');
+      $('appMain').classList.remove('hidden');
+      $('btnBackHome').classList.add('visible');
+      cargarClientesTipo();
+    }
+
+    $('btnWelcomeMonotributo').addEventListener('click', () => mostrarPanel('monotributista'));
+    $('btnWelcomeAutonomos').addEventListener('click', () => mostrarPanel('autonomo'));
+    $('btnBackHome').addEventListener('click', () => {
+      $('welcomeScreen').style.display = '';
+      $('appHeader').classList.add('hidden');
+      $('appMain').classList.add('hidden');
+      $('btnBackHome').classList.remove('visible');
+    });
     $('btnToggleTipo').addEventListener('click', () => {
-      cambiarTipo();
-      // Cargar clientes del nuevo tipo automáticamente
-      const endpoint = tipoActual === 'autonomo' ? '/api/autonomos-clientes' : '/api/clientes';
-      fetch(endpoint)
-        .then(r => r.json())
-        .then(j => {
-          if (j.ok) renderClientesTabla(j.clientes);
-          else status.textContent = 'Error: ' + j.error;
-        })
-        .catch(e => status.textContent = 'Error: ' + e.message);
+      mostrarPanel(tipoActual === 'monotributista' ? 'autonomo' : 'monotributista');
     });
 
     // ── Logs ──────────────────────────────────────────────────────
