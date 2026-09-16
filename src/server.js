@@ -4,7 +4,7 @@
 const path = require('path');
 const express = require('express');
 const open = require('open');
-const { PORT } = require('./config');
+const { PORT, ESTUDIO_NOMBRE, ESTUDIO_CONTACTO } = require('./config');
 const { leerClientes, leerAutonomos } = require('./excel');
 const { automatizarVeps } = require('./arca');
 const { automatizarAutonomos } = require('./autonomos');
@@ -31,6 +31,14 @@ app.get('/api/logs', (req, res) => {
   sseClients.add(res);
   res.write(`data: ${JSON.stringify({ msg: 'Conectado al stream de logs.' })}\n\n`);
   req.on('close', () => sseClients.delete(res));
+});
+
+app.get('/api/config', (req, res) => {
+  res.json({
+    ok: true,
+    estudioNombre: ESTUDIO_NOMBRE,
+    contacto: ESTUDIO_CONTACTO,
+  });
 });
 
 let busy = false;
