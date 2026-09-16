@@ -25,6 +25,32 @@ const ALIAS = {
   'metodo':          'Método de Pago',
 };
 
+function normalizarMetodoPago(valor = '') {
+  const texto = String(valor ?? '').trim();
+  if (!texto) return 'PagoMisCuentas';
+
+  const clave = texto
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+
+  const mapa = {
+    'qr': 'QR',
+    'pagar': 'Pagar',
+    'pagomiscuentas': 'PagoMisCuentas',
+    'pago mis cuentas': 'PagoMisCuentas',
+    'mis cuentas': 'PagoMisCuentas',
+    'banelco': 'PagoMisCuentas',
+    'interbanking': 'Interbanking',
+    'inter banking': 'Interbanking',
+    'n group': 'XN Group',
+    'xn group': 'XN Group',
+    'xngroup': 'XN Group',
+  };
+
+  return mapa[clave] || texto;
+}
+
 function esRojo(color) {
   if (!color) return false;
   const argb = (color.argb || color.rgb || '').toString().toUpperCase();
@@ -83,7 +109,7 @@ async function leerClientes(rutaExcel = EXCEL_PATH) {
     const cuit = get('CUIT');
     const clave = get('Clave Fiscal');
     const telefono = get('Teléfono');
-    const metodo = get('Método de Pago') || 'PagoMisCuentas';
+    const metodo = normalizarMetodoPago(get('Método de Pago'));
     if (!nombre && !cuit && !clave && !telefono) return;
 
     // Saltar filas que son otra cabecera o descriptivas:
@@ -141,4 +167,4 @@ async function leerAutonomos() {
   return leerClientes(rutaAutonomos);
 }
 
-module.exports = { leerClientes, leerAutonomos, verificarDatos };
+module.exports = { leerClientes, leerAutonomos, verificarDatos, normalizarMetodoPago };

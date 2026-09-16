@@ -5,6 +5,8 @@ const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
 const { URL_ARCA, CARPETA_AUTONOMOS, ARCHIVO_ERRORES } = require('./config');
+const { normalizarMetodoPago } = require('./excel');
+const { crearMensajeDeuda } = require('./deuda');
 const { iniciarSesionDescarga, registrarDescargaExitosa, cerrarSesionDescarga } = require('./audit');
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -47,7 +49,7 @@ async function procesarAutonomo(page, cliente, headlessContext, log = console.lo
   const cuit = String(cliente['CUIT'] || '').trim();
   const clave = String(cliente['Clave Fiscal'] || '').trim();
   const nombre = String(cliente['Nombre'] || '').trim();
-  const metodo = String(cliente['Método de Pago'] || 'PagoMisCuentas').trim();
+  const metodo = normalizarMetodoPago(cliente['Método de Pago'] || 'PagoMisCuentas');
   const cuitLogin = limpiarCuit(cuit);
 
   const sep = '-'.repeat(50);
@@ -164,12 +166,28 @@ async function procesarAutonomo(page, cliente, headlessContext, log = console.lo
       const deudasAnteriores = await ccmaPage.evaluate(() => {
         const cbs = document.querySelectorAll('input[type="checkbox"]');
         const deudas = [];
+        let bloqueObligaciones = false;
         for (let i = 1; i < cbs.length; i++) {
           const tr = cbs[i].closest('tr');
           if (tr) {
+            const textoFila = (tr.textContent || '').replace(/\s+/g, ' ').trim().toUpperCase();
+            if (textoFila.includes('AUTONOMO - OBLIGACIONES')) {
+              bloqueObligaciones = true;
+              continue;
+            }
+            if (
+              bloqueObligaciones &&
+              (textoFila.includes('AUTONOMO - INTERESES') ||
+                textoFila.includes('AUTONOMO - ACCESORIOS'))
+            ) {
+              bloqueObligaciones = false;
+              continue;
+            }
+            if (!bloqueObligaciones) continue;
+
             const cells = tr.querySelectorAll('td');
             if (cells.length > 0) {
-              deudas.push((cells[0].textContent || '').trim() + ' / ' + (cells[1] ? cells[1].textContent.trim() : ''));
+              deudas.push(Array.from(cells).map(cell => cell.textContent || '').join(' | '));
             }
           }
         }
@@ -178,8 +196,12 @@ async function procesarAutonomo(page, cliente, headlessContext, log = console.lo
       const dirDeben = path.join(path.dirname(CARPETA_AUTONOMOS), 'DEBEN');
       if (!fs.existsSync(dirDeben)) fs.mkdirSync(dirDeben, { recursive: true });
       const archivoDeben = path.join(dirDeben, `DEBEN_${cuitLogin}.txt`);
-      const reporte = `El cliente ${nombre} (CUIT: ${cuit}) adeuda los siguientes periodos de Autonomos:\n\n` +
-                      deudasAnteriores.map(d => ` - ${d}`).join('\n');
+      const reporte = crearMensajeDeuda({
+        nombre,
+        cuit,
+        tipo: 'Autónomos',
+        lineas: deudasAnteriores,
+      });
       fs.writeFileSync(archivoDeben, reporte, 'utf-8');
       deudasAnteriores.forEach(d => log(`         ! DEUDA: ${d}`));
     }

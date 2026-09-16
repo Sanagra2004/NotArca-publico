@@ -10,6 +10,7 @@ const { automatizarVeps } = require('./arca');
 const { automatizarAutonomos } = require('./autonomos');
 const { enviarVepsPorWhatsapp, enviarVepsPorWhatsappAutonomos } = require('./whatsapp');
 const { generarReporteAudit, limpiarAuditAntigua, obtenerHistorialCliente, obtenerEstadisticasClientes } = require('./audit');
+const { guardarResumen } = require('./resumen');
 
 const app = express();
 app.use(express.json());
@@ -88,6 +89,7 @@ app.post('/api/veps', async (req, res) => {
     emit(`Metodo no encontrado: ${(r.metodoNoEncontrado || []).length}`);
     emit(`Saltados        : ${r.saltados.length}`);
     emit(`Con error       : ${r.error.length}`);
+    emit(`Resumen guardado : ${guardarResumen('Descarga de VEPs - Monotributo', r)}`);
   } catch (e) { emit(`ERROR: ${e.message}`); }
   finally { busy = false; emit('-- Tarea terminada --'); }
 });
@@ -114,6 +116,14 @@ app.post('/api/whatsapp', async (req, res) => {
     emit(`Sin tel     : ${r.sinTelefono.length} -> ${JSON.stringify(r.sinTelefono)}`);
     emit(`Sin PDF     : ${r.sinPdf.length} -> ${JSON.stringify(r.sinPdf)}`);
     emit(`Con error   : ${r.error.length} -> ${JSON.stringify(r.error)}`);
+    emit(`Resumen guardado : ${guardarResumen('Envío por WhatsApp - Monotributo', {
+      ok: r.ok || [], error: r.error || [], saltados: r.saltados || [],
+      yaPago: [], cambioClave: [], claveEquivocada: [], metodoNoEncontrado: [],
+      detalle: {},
+    }, [
+      { titulo: 'Sin teléfono', valores: r.sinTelefono || [] },
+      { titulo: 'Sin PDF', valores: r.sinPdf || [] },
+    ])}`);
   } catch (e) { emit(`ERROR: ${e.message}`); }
   finally { busy = false; emit('-- Tarea terminada --'); }
 });
@@ -140,6 +150,15 @@ app.post('/api/full', async (req, res) => {
     emit(`\n=== RESUMEN FLUJO COMPLETO ===`);
     emit(`VEPs: OK ${rV.ok.length} / Ya al dia ${rV.yaPago.length} / Saltados ${rV.saltados.length} / Errores ${rV.error.length}`);
     emit(`WhatsApp: OK ${rW.ok.length} / Sin tel ${rW.sinTelefono.length} / Sin PDF ${rW.sinPdf.length} / Errores ${rW.error.length}`);
+    emit(`Resumen VEPs guardado : ${guardarResumen('Flujo completo - Descarga de VEPs', rV)}`);
+    emit(`Resumen WhatsApp guardado : ${guardarResumen('Flujo completo - Envío por WhatsApp', {
+      ok: rW.ok || [], error: rW.error || [], saltados: rW.saltados || [],
+      yaPago: [], cambioClave: [], claveEquivocada: [], metodoNoEncontrado: [],
+      detalle: {},
+    }, [
+      { titulo: 'Sin teléfono', valores: rW.sinTelefono || [] },
+      { titulo: 'Sin PDF', valores: rW.sinPdf || [] },
+    ])}`);
   } catch (e) { emit(`ERROR: ${e.message}`); }
   finally { busy = false; emit('-- Tarea terminada --'); }
 });

@@ -6,25 +6,25 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <style>
     :root {
-      --bg: #0f172a; --panel: #1e293b; --panel-2: #0b1220;
-      --text: #e2e8f0; --muted: #94a3b8;
-      --primary: #38bdf8; --green: #22c55e; --red: #ef4444; --yellow: #eab308;
-      --border: #334155;
+      --bg: #f4f7fb; --panel: #ffffff; --panel-2: #f8fafc;
+      --text: #172033; --muted: #64748b;
+      --primary: #2563eb; --green: #16a34a; --red: #dc2626; --yellow: #d97706;
+      --border: #dbe3ef; --navy: #14213d;
     }
     * { box-sizing: border-box; }
     body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
            background: var(--bg); color: var(--text); min-height: 100vh; }
-    header { padding: 24px 32px; border-bottom: 1px solid var(--border);
-             display: flex; align-items: center; gap: 16px; }
+    header { padding: 18px clamp(20px, 5vw, 64px); background: var(--navy); color: white;
+             display: flex; align-items: center; gap: 16px; box-shadow: 0 3px 14px rgba(20,33,61,.16); }
     header.hidden, main.hidden { display: none; }
     .tipo-panel.hidden { display: none; }
-    header h1 { margin: 0; font-size: 20px; font-weight: 600; }
-    header .badge { background: var(--primary); color: #001220; font-size: 11px;
+    header h1 { margin: 0; font-size: 21px; font-weight: 700; }
+    header .badge { background: #dbeafe; color: #1d4ed8; font-size: 11px;
                     font-weight: 700; padding: 3px 8px; border-radius: 999px; }
-    main { max-width: 1200px; margin: 0 auto; padding: 28px 32px;
+    main { max-width: 1240px; margin: 0 auto; padding: 30px clamp(20px, 5vw, 64px);
            display: grid; gap: 24px; grid-template-columns: 1fr 1fr; }
     .card { background: var(--panel); border: 1px solid var(--border);
-            border-radius: 12px; padding: 20px; }
+            border-radius: 16px; padding: 22px; box-shadow: 0 8px 24px rgba(31,52,85,.06); }
     .card h2 { margin: 0 0 6px 0; font-size: 16px; font-weight: 600; }
     .card p { margin: 0 0 16px 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
     .actions { display: flex; flex-direction: column; gap: 10px; }
@@ -37,7 +37,7 @@
     .btn-primary { background: var(--primary); color: #001220; }
     .btn-green   { background: var(--green);   color: #052e10; }
     .btn-yellow  { background: var(--yellow);  color: #2d2200; }
-    .btn-ghost   { background: transparent; color: var(--text); border: 1px solid var(--border); }
+    .btn-ghost   { background: white; color: #334155; border: 1px solid var(--border); }
     .btn-mini { padding: 6px 12px; font-size: 12px; }
 
     .welcome-screen { min-height: 100vh; display: flex; align-items: center; justify-content: center;
@@ -192,6 +192,20 @@
     .evento-linea.envio { border-left-color: var(--green); background: rgba(34, 197, 94, 0.05); }
     .evento-tiempo { color: var(--muted); font-size: 12px; }
     .evento-estado { font-weight: 600; margin-top: 4px; }
+    .hero { grid-column: 1 / -1; padding: 28px 30px; border-radius: 18px;
+            color: white; background: linear-gradient(120deg, #14213d 0%, #1d4ed8 100%);
+            box-shadow: 0 12px 28px rgba(29,78,216,.18); }
+    .hero h2 { margin: 0 0 8px; font-size: 28px; letter-spacing: -.03em; }
+    .hero p { margin: 0; color: #dbeafe; max-width: 680px; line-height: 1.55; }
+    .eyebrow, .section-kicker { text-transform: uppercase; letter-spacing: .1em;
+                                font-size: 10px; font-weight: 800; color: #2563eb; }
+    .eyebrow { color: #93c5fd; margin-bottom: 9px; }
+    .section-kicker { margin-bottom: 7px; }
+    @media (max-width: 800px) {
+      main { grid-template-columns: 1fr; }
+      .full, .hero { grid-column: 1; }
+      header { flex-wrap: wrap; }
+    }
     @media (prefers-reduced-motion: reduce) {
       .welcome-option, .welcome-option::after, .welcome-credits { transition: none; animation: none; }
       .welcome-option:hover:not(:disabled), .welcome-option:focus-visible:not(:disabled) { transform: none; }
@@ -268,7 +282,14 @@
   </header>
 
   <main id="appMain" class="hidden">
+    <section class="hero">
+      <div class="eyebrow">Gestión profesional de obligaciones</div>
+      <h2>Panel de trabajo contable</h2>
+      <p>Descargá VEPs de ARCA, controlá el estado de tus clientes y enviá la documentación por WhatsApp desde un solo lugar.</p>
+    </section>
+
     <section class="card">
+      <div class="section-kicker">Base de clientes</div>
       <h2>1) Clientes (clientes_actualizado.xlsx)</h2>
       <p>Verificá los datos y <strong>tildá los clientes</strong> a los que querés mandar el VEP por WhatsApp.</p>
       <div class="actions">
@@ -278,6 +299,7 @@
     </section>
 
     <section class="card tipo-panel" data-tipo-panel="monotributista">
+      <div class="section-kicker">Operaciones</div>
       <h2>2) Acciones - Monotributistas</h2>
       <p>Las acciones usan los clientes <strong>tildados</strong> en la tabla. Si no tildaste ninguno, se procesa la lista entera.</p>
       <div class="actions">
@@ -289,6 +311,7 @@
     </section>
 
     <section class="card tipo-panel" data-tipo-panel="autonomo">
+      <div class="section-kicker">Módulo independiente</div>
       <h2>2b) Acciones - Autónomos</h2>
       <p>Procedimiento para descargar VEPs de contribuyentes <strong>Autónomos</strong> (usa la misma selección de clientes).</p>
       <div class="actions">

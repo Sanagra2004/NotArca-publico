@@ -73,7 +73,8 @@ proyecto_veps_js/
 │   └── run_whatsapp.js    ← CLI: solo WhatsApp
 ├── veps_descargados/      ← PDFs generados (uno por CUIT)
 ├── logs/
-│   └── errores.txt        ← errores registrados
+│   ├── errores.txt        ← errores registrados
+│   └── resumen_*.txt      ← resumen detallado de cada corrida
 └── whatsapp_session/      ← caché de sesión de WhatsApp Web (no compartir)
 ```
 
@@ -85,7 +86,7 @@ El archivo `clientes.xlsx` debe tener estas columnas en la primera fila:
 |---|---|---|---|---|
 | 20123456789 | CLAVE_DE_EJEMPLO | +5492230000000 | Perez | PagoMisCuentas |
 
-Métodos válidos: `QR`, `Pagar`, `PagoMisCuentas`, `Interbanking`, `XN Group`. Por defecto: `PagoMisCuentas`.
+Métodos válidos: `QR`, `Pagar`, `PagoMisCuentas`, `Interbanking`, `XN Group` (también acepta `N Group`). Por defecto: `PagoMisCuentas`.
 
 El teléfono puede ir con o sin `+`, con o sin `54`/`549`. El módulo de WhatsApp normaliza al formato internacional.
 
@@ -94,6 +95,7 @@ El teléfono puede ir con o sin `+`, con o sin `54`/`549`. El módulo de WhatsAp
 - El navegador de ARCA se abre **visible** a propósito, igual que en la versión Python: si AFIP pide captcha o la sesión se cuelga, podés intervenir a mano.
 - WhatsApp Web también se abre visible. La primera vez tenés que escanear el QR con tu celular; las siguientes ejecuciones reusan la sesión guardada.
 - Si un cliente falla, queda registrado en `logs/errores.txt` y el resto se procesa normalmente.
+- Cada descarga o envío genera un resumen con cada CUIT agrupado por resultado en `logs/resumen_*.txt`.
 - Los selectores de WhatsApp Web cambian seguido. Si rompe algún botón, hay fallbacks en `src/whatsapp.js` (`btnAdjuntar`, `btnEnviar`, etc.) — son los lugares más probables para ajustar.
 
 ## Equivalencias con la versión Python
