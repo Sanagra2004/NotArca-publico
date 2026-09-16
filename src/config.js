@@ -5,27 +5,52 @@ const path = require('path');
 const fs = require('fs');
 
 const BASE_DIR = path.resolve(__dirname, '..');
+// En una instalación comercial cada estudio puede guardar sus datos fuera del
+// directorio de la aplicación usando NOTARCA_DATA_DIR.
+const DATA_DIR = path.resolve(process.env.NOTARCA_DATA_DIR || path.join(BASE_DIR, 'data'));
+const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
+
+function cargarConfiguracionLocal() {
+  if (!fs.existsSync(CONFIG_PATH)) return {};
+  try {
+    const contenido = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
+    if (!contenido || typeof contenido !== 'object' || Array.isArray(contenido)) {
+      throw new Error('debe contener un objeto JSON');
+    }
+    return contenido;
+  } catch (e) {
+    throw new Error(`No se pudo leer la configuración del estudio (${CONFIG_PATH}): ${e.message}`);
+  }
+}
+
+const configuracionLocal = cargarConfiguracionLocal();
 
 function elegirExcel(tipo = 'monotributista') {
   const candidatos = tipo === 'autonomo'
     ? ['autonomos_actualizado.xlsx', 'autonomos.xlsx']
     : ['clientes_actualizado.xlsx', 'clientes.xlsx'];
   for (const nombre of candidatos) {
-    const ruta = path.join(BASE_DIR, nombre);
-    if (fs.existsSync(ruta)) return ruta;
+    for (const carpeta of [DATA_DIR, BASE_DIR]) {
+      const ruta = path.join(carpeta, nombre);
+      if (fs.existsSync(ruta)) return ruta;
+    }
   }
   const defaultNombre = tipo === 'autonomo' ? 'autonomos.xlsx' : 'clientes.xlsx';
-  return path.join(BASE_DIR, defaultNombre);
+  return path.join(DATA_DIR, defaultNombre);
 }
 
 const config = {
   BASE_DIR,
+  DATA_DIR,
+  CONFIG_PATH,
+  ESTUDIO_NOMBRE: String(configuracionLocal.estudioNombre || 'NotArca'),
+  ESTUDIO_CONTACTO: String(configuracionLocal.contacto || '+54 223 0000000'),
   EXCEL_PATH:        elegirExcel('monotributista'),
-  CARPETA_VEPS:      path.join(BASE_DIR, 'veps_descargados'),
-  CARPETA_AUTONOMOS: path.join(BASE_DIR, 'autonomos_descargados'),
-  CARPETA_LOGS:      path.join(BASE_DIR, 'logs'),
-  ARCHIVO_ERRORES:   path.join(BASE_DIR, 'logs', 'errores.txt'),
-  WHATSAPP_SESSION:  path.join(BASE_DIR, 'whatsapp_session'),
+  CARPETA_VEPS:      path.join(DATA_DIR, 'veps_descargados'),
+  CARPETA_AUTONOMOS: path.join(DATA_DIR, 'autonomos_descargados'),
+  CARPETA_LOGS:      path.join(DATA_DIR, 'logs'),
+  ARCHIVO_ERRORES:   path.join(DATA_DIR, 'logs', 'errores.txt'),
+  WHATSAPP_SESSION:  path.join(DATA_DIR, 'whatsapp_session'),
 
   URL_ARCA: 'https://auth.afip.gob.ar/contribuyente_/login.xhtml',
 
@@ -36,10 +61,10 @@ const config = {
     'Hola {nombre}, te envio el monotributo a pagar correspondiente al mes de {mes}. ' +
     'Cualquier consulta me avisas. Saludos.',
 
-  PORT: 3737,
+  PORT: Number(process.env.PORT || 3737),
 };
 
-for (const dir of [config.CARPETA_VEPS, config.CARPETA_AUTONOMOS, config.CARPETA_LOGS, config.WHATSAPP_SESSION]) {
+for (const dir of [config.DATA_DIR, config.CARPETA_VEPS, config.CARPETA_AUTONOMOS, config.CARPETA_LOGS, config.WHATSAPP_SESSION]) {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 }
 

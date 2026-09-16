@@ -12,3 +12,5 @@ DEBEN/
 .DS_Store
 *.xlsx
 ~$*.xlsx
+data/
+config.json

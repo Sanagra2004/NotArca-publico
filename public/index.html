@@ -213,7 +213,7 @@
     </video>
     <div class="welcome-content">
       <div class="welcome-kicker">Panel de gestión</div>
-      <h1 id="welcomeTitle">Bienvenido a NotArca</h1>
+      <h1 id="welcomeTitle">Bienvenido a <span id="estudioNombre">NotArca</span></h1>
       <p>Elegí el tipo de contribuyente para comenzar a gestionar VEPs, envíos por WhatsApp y el seguimiento de tus clientes.</p>
       <div class="welcome-options">
         <button class="welcome-option" id="btnWelcomeMonotributo" type="button">
@@ -229,8 +229,7 @@
       </div>
     </div>
     <footer class="welcome-credits">
-      <p>Desarrollado por <strong>Santiago Agramunt</strong> · Dudas y consultas:
-        <a href="tel:+542230000000">+54 223 0000000</a></p>
+      <p>Desarrollado por <strong>Santiago Agramunt</strong><span id="contactoEstudio"></span></p>
       <span class="thanks">Gracias por utilizar NotArca</span>
     </footer>
   </section>
@@ -336,6 +335,25 @@
     const $ = (id) => document.getElementById(id);
     const logs = $('logs');
     const status = $('status');
+
+    async function cargarConfiguracionEstudio() {
+      try {
+        const r = await fetch('/api/config');
+        const config = await r.json();
+        if (!config.ok) return;
+        if (config.estudioNombre) $('estudioNombre').textContent = config.estudioNombre;
+        if (config.contacto) {
+          const contacto = config.contacto.trim();
+          const enlace = document.createElement('a');
+          enlace.href = `tel:${contacto.replace(/[^\d+]/g, '')}`;
+          enlace.textContent = ` · Dudas y consultas: ${contacto}`;
+          $('contactoEstudio').replaceWith(enlace);
+        }
+      } catch (e) {
+        console.warn('No se pudo cargar la configuración del estudio:', e);
+      }
+    }
+    cargarConfiguracionEstudio();
 
     // ── Tipo de contribuyente ──────────────────────────────────────
     let tipoActual = 'monotributista'; // 'monotributista' o 'autonomo'

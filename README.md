@@ -47,6 +47,27 @@ Esto:
 
 Los logs aparecen en vivo en la consola de la página.
 
+### Datos por instalación
+
+Los datos de cada estudio se guardan en la carpeta `data/`, separada del código
+de la aplicación. Allí se encuentran los Excel, PDFs, logs y la sesión de
+WhatsApp. Para una instalación comercial también se puede indicar otra carpeta
+con la variable de entorno `NOTARCA_DATA_DIR`:
+
+```powershell
+$env:NOTARCA_DATA_DIR = "C:\NotArca\DatosEstudio"
+npm.cmd start
+```
+
+La aplicación conserva compatibilidad con los Excel ubicados en la raíz del
+proyecto, pero las nuevas instalaciones deben colocarlos dentro de `data/`.
+Esto permite actualizar la aplicación sin mezclar el código con la información
+privada del estudio.
+
+Para personalizar el nombre y el contacto que aparecen en la portada, copiá
+`config.example.json` como `data/config.json` y completá sus valores. Ese
+archivo es local y no se versiona.
+
 ### Modo CLI (sin UI)
 
 ```bash
@@ -60,7 +81,13 @@ npm run whatsapp    # solo envío por WhatsApp (requiere PDFs ya descargados)
 proyecto_veps_js/
 ├── package.json
 ├── README.md
-├── clientes.xlsx          ← tus clientes (CUIT, Clave Fiscal, Teléfono, Nombre, Método de Pago)
+├── data/                  ← datos privados de una instalación (no se versiona)
+│   ├── clientes.xlsx
+│   ├── autonomos.xlsx
+│   ├── veps_descargados/
+│   ├── autonomos_descargados/
+│   ├── logs/
+│   └── whatsapp_session/
 ├── public/
 │   └── index.html         ← UI con botones
 ├── src/
