@@ -5,6 +5,8 @@ const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
 const { URL_ARCA, CARPETA_VEPS, ARCHIVO_ERRORES } = require('./config');
+const { normalizarMetodoPago } = require('./excel');
+const { crearMensajeDeuda } = require('./deuda');
 const { iniciarSesionDescarga, registrarDescargaExitosa, cerrarSesionDescarga } = require('./audit');
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -51,7 +53,7 @@ async function procesarCliente(page, cliente, headlessContext, log = console.log
   const cuit = String(cliente['CUIT'] || '').trim();
   const clave = String(cliente['Clave Fiscal'] || '').trim();
   const nombre = String(cliente['Nombre'] || '').trim();
-  const metodo = String(cliente['Método de Pago'] || 'PagoMisCuentas').trim();
+  const metodo = normalizarMetodoPago(cliente['Método de Pago'] || 'PagoMisCuentas');
   const cuitLogin = limpiarCuit(cuit);
 
   const sep = '-'.repeat(50);
@@ -154,19 +156,9 @@ async function procesarCliente(page, cliente, headlessContext, log = console.log
     await ccma.click("input[value='VOLANTE DE PAGO']");
     await ccma.waitForLoadState('load', { timeout: 20000 });
 
-    // En el caso de que sea Autónomo y Monotributista
-    try {
-      const btnAutMono = ccma.locator('text=Autónomos y Monotributistas').first();
-      if (await btnAutMono.isVisible({ timeout: 2000 }).catch(() => false)) {
-        log('  [6/7] Seleccionando Autónomos y Monotributistas...');
-        await btnAutMono.click();
-        await sleep(1500);
-      }
-    } catch {}
-
     log('  [6/7] Componente Subnacional...');
     try {
-      const btnSubnacional = ccma.locator('text=MONOTRIB. COMPONENTE SUBNACIONAL').first();
+      const btnSubnacional = ccma.getByText('MONOTRIB. COMPONENTE SUBNACIONAL', { exact: false }).first();
       if (await btnSubnacional.isVisible({ timeout: 2000 }).catch(() => false)) {
         await btnSubnacional.click();
         await sleep(1500);
@@ -175,57 +167,143 @@ async function procesarCliente(page, cliente, headlessContext, log = console.log
       }
     } catch {}
 
-    // ── 6/7b: Tildar SOLO las obligaciones del MES ACTUAL ──
-    // No queremos tildar todos los periodos atrasados, solo el mes actual.
-    // Estrategia: buscar todas las filas (tr) cuya primera celda contenga
-    // "MM/YYYY" del mes actual y tildar sus checkboxes.
     const fechaHoy = new Date();
     const periodoActual = String(fechaHoy.getMonth()+1).padStart(2,'0') + '/' + fechaHoy.getFullYear();
     log(`  [6/7] Buscando obligaciones del periodo actual ${periodoActual}...`);
 
-    // Espera a que la tabla este cargada (max 3s)
-    let tablaCargada = true;
-    try {
-      await ccma.waitForSelector('input[type="checkbox"]', { timeout: 3000, state: 'visible' });
-    } catch {
-      tablaCargada = false;
-    }
-    if (!tablaCargada) {
-      log('  [6/7] Sin obligaciones cargadas → cliente ya esta al dia. Saltando.');
-      return YA_PAGO;
-    }
-
-    // Tildar solo los checkboxes de filas con periodo del mes actual
-    const tildados = await ccma.evaluate((periodo) => {
+    async function leerObligacionesMonotributo() {
+      await ccma.waitForFunction(() => {
+        const texto = (document.body.textContent || '').replace(/\s+/g, ' ').toUpperCase();
+        return texto.includes('MONOTRIBUTO - OBLIGACIONES');
+      }, null, { timeout: 8000 }).catch(() => {});
+      return ccma.evaluate((periodo) => {
       const filas = document.querySelectorAll('tr');
       let count = 0;
       const detalle = [];
       const deudasAnteriores = [];
+      let bloqueObligaciones = false;
+      let encontroSeccion = false;
       for (const tr of filas) {
+        const textoFila = (tr.textContent || '').replace(/\s+/g, ' ').trim().toUpperCase();
+        if (textoFila.includes('MONOTRIBUTO - OBLIGACIONES')) {
+          bloqueObligaciones = true;
+          encontroSeccion = true;
+          continue;
+        }
+        if (
+          bloqueObligaciones &&
+          (textoFila.includes('MONOTRIBUTO - INTERESES') ||
+            textoFila.includes('MONOTRIBUTO - ACCESORIOS'))
+        ) {
+          bloqueObligaciones = false;
+          continue;
+        }
+        if (!bloqueObligaciones) continue;
+
         const cells = tr.querySelectorAll('td');
         if (cells.length < 2) continue;
-        const primera = (cells[0].textContent || '').trim();
+        const textoCeldas = Array.from(cells).map(cell => cell.textContent || '').join(' ');
+        const periodoFila = textoCeldas.replace(/\s+/g, ' ').match(/\b(0?[1-9]|1[0-2])\s*\/\s*(20\d{2})\b/);
+        if (!periodoFila) continue;
+        const primera = `${periodoFila[1].padStart(2, '0')}/${periodoFila[2]}`;
         const cb = tr.querySelector('input[type="checkbox"]');
         if (cb) {
           if (primera === periodo) {
-            if (!cb.checked) cb.click();
-            count++;
-            detalle.push(primera + ' / ' + (cells[1] ? cells[1].textContent.trim() : ''));
+            if (!cb.checked) {
+              cb.click();
+              if (!cb.checked) {
+                cb.checked = true;
+                cb.dispatchEvent(new Event('change', { bubbles: true }));
+              }
+            }
+            if (cb.checked) {
+              count++;
+              detalle.push(textoCeldas.replace(/\s+/g, ' ').trim());
+            }
           } else {
-            deudasAnteriores.push(primera + ' / ' + (cells[1] ? cells[1].textContent.trim() : ''));
+            deudasAnteriores.push(textoCeldas.replace(/\s+/g, ' ').trim());
           }
         }
       }
-      return { count, detalle, deudasAnteriores };
-    }, periodoActual);
+      return { count, detalle, deudasAnteriores, encontroSeccion };
+      }, periodoActual).catch(() => ({
+        count: 0, detalle: [], deudasAnteriores: [], encontroSeccion: false,
+      }));
+    }
+
+    async function clickPestanaNormalizada(textoObjetivo, etiqueta) {
+      const resultado = await ccma.evaluate((objetivo) => {
+        const normalizar = (texto) => String(texto || '')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .toUpperCase();
+        const objetivoNormalizado = normalizar(objetivo);
+        const visible = (elemento) => {
+          const rect = elemento.getBoundingClientRect();
+          const estilo = getComputedStyle(elemento);
+          return rect.width > 0 && rect.height > 0 &&
+            estilo.visibility !== 'hidden' && estilo.display !== 'none';
+        };
+        const candidatos = Array.from(document.querySelectorAll(
+          'button, a, td, th, div, span, input[type="button"], input[type="submit"]',
+        )).filter((elemento) => {
+          if (!visible(elemento)) return false;
+          const texto = normalizar(elemento.textContent || elemento.value || '');
+          return texto === objetivoNormalizado || texto.includes(objetivoNormalizado);
+        });
+        candidatos.sort((a, b) => (a.textContent || '').length - (b.textContent || '').length);
+        const encontrado = candidatos[0];
+        if (!encontrado) return false;
+        const clickable = encontrado.closest(
+          'button, a, td, th, [role="button"], input[type="button"], input[type="submit"]',
+        ) || encontrado;
+        clickable.scrollIntoView({ block: 'center' });
+        clickable.click();
+        return true;
+      }, textoObjetivo).catch(() => false);
+      if (resultado) {
+        log(`  [6/7] Pestaña ${etiqueta} activada`);
+        await sleep(1800);
+      }
+      return resultado;
+    }
+
+    let tildados = await leerObligacionesMonotributo();
+
+    if (!tildados.encontroSeccion || tildados.count === 0) {
+      log('  [6/7] No se encontraron obligaciones de Monotributo en Subnacional; probando Autónomos y Monotributistas...');
+      for (let intento = 1; intento <= 3 && (!tildados.encontroSeccion || tildados.count === 0); intento++) {
+        log(`  [6/7] Intento ${intento}/3: activar AUTÓNOMOS Y MONOTRIBUTISTAS`);
+        const activada = await clickPestanaNormalizada(
+          'AUTONOMOS Y MONOTRIBUTISTAS',
+          'AUTÓNOMOS Y MONOTRIBUTISTAS',
+        );
+        if (!activada) {
+          await sleep(700);
+          continue;
+        }
+        tildados = await leerObligacionesMonotributo();
+      }
+    }
+
+    if (!tildados.encontroSeccion || tildados.count === 0) {
+      log('  [6/7] Sin obligaciones de Monotributo cargadas → cliente ya está al día. Saltando.');
+      return YA_PAGO;
+    }
 
     if (tildados.deudasAnteriores && tildados.deudasAnteriores.length > 0) {
       log(`  [DEBEN] ⚠ El cliente adeuda ${tildados.deudasAnteriores.length} periodo(s) anterior(es). Guardando reporte...`);
       const dirDeben = path.join(path.dirname(CARPETA_VEPS), 'DEBEN');
       if (!fs.existsSync(dirDeben)) fs.mkdirSync(dirDeben, { recursive: true });
       const archivoDeben = path.join(dirDeben, `DEBEN_${cuitLogin}.txt`);
-      const reporte = `El cliente ${nombre} (CUIT: ${cuit}) adeuda los siguientes periodos de Monotributo:\n\n` +
-                      tildados.deudasAnteriores.map(d => ` - ${d}`).join('\n');
+      const reporte = crearMensajeDeuda({
+        nombre,
+        cuit,
+        tipo: 'Monotributo',
+        lineas: tildados.deudasAnteriores,
+      });
       fs.writeFileSync(archivoDeben, reporte, 'utf-8');
       tildados.deudasAnteriores.forEach(d => log(`         ! DEUDA: ${d}`));
     }
@@ -304,27 +382,135 @@ async function procesarCliente(page, cliente, headlessContext, log = console.log
       'XN Group': ['XN group', 'XN Group', 'xngroup'],
     };
     const textosPW = textosPlaywright[metodo] || [metodo];
+    const aliasMetodo = {
+      'QR': ['qr', 'pagoqr', 'pago con qr'],
+      'Pagar': ['pagar', 'pagar.com'],
+      'PagoMisCuentas': ['pagomiscuentas', 'pmc', 'banelco', 'mis cuentas', 'miscuentas'],
+      'Interbanking': ['interbanking', 'inter banking', 'inter'],
+      'XN Group': ['xn group', 'xn-group', 'xngroup', 'xn'],
+    };
+    const aliases = (aliasMetodo[metodo] || [metodo.toLowerCase()]).map(s => s.toLowerCase());
 
     // Esperar a que los metodos esten cargados
     await sleep(1000);
 
     // Verifica si el click funciono observando si aparece "Aceptar" del modal
+    function esPaginaDePagos(pagina) {
+      const url = pagina.url();
+      return url.includes('seti.afip.gob.ar') || url.includes('veps-a-enviar');
+    }
+
+    async function actualizarPaginaDePagos() {
+      try {
+        const pagina = ccma.context().pages().find(esPaginaDePagos);
+        if (pagina && pagina !== ccma) {
+          ccma = pagina;
+          await ccma.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => {});
+          log(`  [7/7] Contexto de pagos activo: ${ccma.url()}`);
+        }
+      } catch {}
+    }
+
+    async function detectarErrorARCA() {
+      await actualizarPaginaDePagos();
+      const url = ccma.url();
+      const texto = await ccma.locator('body').innerText({ timeout: 500 }).catch(() => '');
+      if (
+        /#\/error\b/i.test(url) ||
+        /se ha producido un error|se produjo un error/i.test(texto)
+      ) {
+        const detalle = texto.match(/Detalle\s*([\s\S]*?)(?:Posibles soluciones|Fecha y hora|Versión sistema|$)/i);
+        return (detalle ? detalle[1] : texto)
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 500) || 'ARCA informó un error en la gestión del VEP.';
+      }
+      return null;
+    }
+
     async function clickFunciono() {
       const t0 = Date.now();
-      while (Date.now() - t0 < 4000) {
+      while (Date.now() - t0 < 8000) {
+        await actualizarPaginaDePagos();
         try {
           const btn = ccma.getByRole('button', { name: /^aceptar$/i }).first();
           if (await btn.isVisible({ timeout: 300 }).catch(() => false)) return true;
+          const aceptarInput = ccma.locator("input[type='submit'][value*='ACEPTAR' i], input[type='button'][value*='ACEPTAR' i]").first();
+          if (await aceptarInput.isVisible({ timeout: 200 }).catch(() => false)) return true;
         } catch {}
         // Tambien chequear si navegamos a otra URL (post-confirmacion)
         const url = ccma.url();
         if (url.includes('seti.afip') && !url.includes('veps-a-enviar')) return true;
+        if (
+          await ccma.getByText('Ver Detalle', { exact: false }).first()
+            .isVisible({ timeout: 200 }).catch(() => false)
+        ) return true;
         await sleep(300);
       }
       return false;
     }
 
+    async function aceptarModalMedioPago() {
+      await actualizarPaginaDePagos();
+      const paginas = ccma.context().pages().filter(esPaginaDePagos);
+      for (const pagina of paginas) {
+        const marcos = pagina.frames();
+        for (const marco of marcos) {
+          const selectores = [
+            'button:has-text("Aceptar")',
+            'input[type="submit"][value*="ACEPTAR" i]',
+            'input[type="button"][value*="ACEPTAR" i]',
+            '[role="button"]:has-text("Aceptar")',
+          ];
+          for (const selector of selectores) {
+            const boton = marco.locator(selector).first();
+            if (await boton.isVisible({ timeout: 500 }).catch(() => false)) {
+              await boton.scrollIntoViewIfNeeded().catch(() => {});
+              await boton.click({ force: true, timeout: 5000 }).catch(() => {});
+              await sleep(700);
+              if (!await boton.isVisible({ timeout: 300 }).catch(() => false)) return true;
+            }
+          }
+        }
+      }
+      return false;
+    }
+
     let clickeado = { ok: false, via: 'nada' };
+
+    // Formulario clásico de ARCA: los medios aparecen como input[type=image].
+    if (!clickeado.ok) {
+      log('  [7/7] Estrategia 0: formulario clásico de ARCA...');
+      const resultadoClasico = await ccma.evaluate(({ id, aliases }) => {
+        const texto = (el) => [
+          el.getAttribute('id') || '',
+          el.getAttribute('name') || '',
+          el.getAttribute('alt') || '',
+          el.getAttribute('title') || '',
+          el.getAttribute('src') || '',
+          el.parentElement ? el.parentElement.textContent || '' : '',
+        ].join(' ').toLowerCase();
+        const imagenes = Array.from(document.querySelectorAll('input[type="image"]'));
+        const porId = imagenes.find(el => el.id === id);
+        const porTexto = imagenes.find(el => {
+          const t = texto(el);
+          return aliases.some(alias => t.includes(alias));
+        });
+        const indiceMetodo = { qr: 0, pagar: 1, pagomiscuentas: 2, interbanking: 3, 'xn group': 4 };
+        const porPosicion = imagenes[indiceMetodo[aliases[0]]];
+        const candidata = porId || porTexto || porPosicion;
+        if (!candidata) return { ok: false, total: imagenes.length };
+        candidata.scrollIntoView({ block: 'center' });
+        candidata.click();
+        return { ok: true, total: imagenes.length, descripcion: texto(candidata).slice(0, 160) };
+      }, { id: idBoton, aliases });
+      if (resultadoClasico.ok) {
+        log(`     Medio clásico detectado (${resultadoClasico.descripcion})`);
+        if (await clickFunciono()) clickeado = { ok: true, via: 'input[type=image]' };
+      } else {
+        log(`     No se encontró medio clásico para ${metodo} (${resultadoClasico.total} imágenes)`);
+      }
+    }
 
     // ── ESTRATEGIA 1: Playwright getByText (mas confiable para React) ──
     if (!clickeado.ok) {
@@ -409,15 +595,6 @@ async function procesarCliente(page, cliente, headlessContext, log = console.log
     // ── ESTRATEGIA 3: JS evaluate con scan agresivo ──
     if (!clickeado.ok) {
       log('  [7/7] Estrategia 3: JS scan agresivo...');
-      const aliasMetodo = {
-        'QR': ['qr', 'pagoqr', 'pago con qr'],
-        'Pagar': ['pagar', 'pagar.com'],
-        'PagoMisCuentas': ['pagomiscuentas', 'pmc', 'banelco', 'mis cuentas', 'miscuentas'],
-        'Interbanking': ['interbanking', 'inter banking', 'inter'],
-        'XN Group': ['xn group', 'xn-group', 'xngroup', 'xn'],
-      };
-      const aliases = (aliasMetodo[metodo] || [metodo.toLowerCase()]).map(s => s.toLowerCase());
-
       const r = await ccma.evaluate(({ id, aliases }) => {
         function clickElem(el) {
           if (!el) return false;
@@ -467,6 +644,46 @@ async function procesarCliente(page, cliente, headlessContext, log = console.log
       }
     }
 
+    if (!clickeado.ok) {
+      log('  [7/7] Reintento controlado del método de pago...');
+      for (let intento = 1; intento <= 3 && !clickeado.ok; intento++) {
+        const reintento = await ccma.evaluate(({ id, aliases }) => {
+          const normalizar = (valor) => String(valor || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/\s+/g, ' ')
+            .toLowerCase();
+          const visible = (el) => {
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && getComputedStyle(el).display !== 'none';
+          };
+          const texto = (el) => normalizar([
+            el.id, el.name, el.alt, el.title, el.src,
+            el.textContent, el.parentElement && el.parentElement.textContent,
+          ].join(' '));
+          const imagenes = Array.from(document.querySelectorAll('input[type="image"]'))
+            .filter(visible);
+          const porId = imagenes.find((el) => el.id === id);
+          const porTexto = imagenes.find((el) => aliases.some((alias) => texto(el).includes(alias)));
+          const botones = Array.from(document.querySelectorAll(
+            'button, a, [role="button"], input[type="button"], input[type="submit"], div, li',
+          )).filter(visible);
+          const porBoton = botones.find((el) => aliases.some((alias) => texto(el).includes(alias)));
+          const candidato = porId || porTexto || porBoton;
+          if (!candidato) return false;
+          candidato.scrollIntoView({ block: 'center' });
+          candidato.click();
+          return true;
+        }, { id: idBoton, aliases }).catch(() => false);
+        if (reintento) {
+          log(`     Reintento ${intento}/3 ejecutado`);
+          if (await clickFunciono()) clickeado = { ok: true, via: `reintento ${intento}` };
+        } else {
+          await sleep(800);
+        }
+      }
+    }
+
         // ── ESTRATEGIA 4: Modo manual (30 segundos para que el usuario clickee) ──
     if (!clickeado.ok) {
       log(`  [7/7] ⏸ Las 3 estrategias fallaron. Tenes 30s para clickear ${metodo} a mano...`);
@@ -489,6 +706,9 @@ async function procesarCliente(page, cliente, headlessContext, log = console.log
         await sleep(1000);
       }
     }
+
+    const errorMetodo = await detectarErrorARCA();
+    if (errorMetodo) throw new Error(`Error de ARCA al seleccionar el medio de pago: ${errorMetodo}`);
 
     if (clickeado.ok) {
       log(`  [7/7] Metodo clickeado via: ${clickeado.via}`);
@@ -521,11 +741,11 @@ async function procesarCliente(page, cliente, headlessContext, log = console.log
     log('  [7/7] Esperando modal de medio de pago...');
     let modalConfirmado = false;
     const tIni = Date.now();
-    while (Date.now() - tIni < 15000) {
-      const btn = ccma.getByRole('button', { name: /^aceptar$/i }).first();
-      if (await btn.isVisible().catch(() => false)) {
+    while (Date.now() - tIni < 30000) {
+      const errorModal = await detectarErrorARCA();
+      if (errorModal) throw new Error(`Error de ARCA después de seleccionar el medio de pago: ${errorModal}`);
+      if (await aceptarModalMedioPago()) {
         await sleep(400);
-        await btn.click().catch(() => {});
         modalConfirmado = true;
         log('  [7/7] Modal confirmado (Aceptar)');
         break;
@@ -536,6 +756,8 @@ async function procesarCliente(page, cliente, headlessContext, log = console.log
 
     await ccma.waitForLoadState('load', { timeout: 30000 }).catch(() => {});
     await sleep(2500);
+    const errorPostModal = await detectarErrorARCA();
+    if (errorPostModal) throw new Error(`Error de ARCA después de confirmar el medio de pago: ${errorPostModal}`);
 
     // ── Click "Ver Detalle" → popup con VEP ──
     log('  [7/7] Buscando boton "Ver Detalle"...');
@@ -587,7 +809,7 @@ async function procesarCliente(page, cliente, headlessContext, log = console.log
 
   } catch (e) {
     registrarError(cuit, e.message || String(e), log);
-    return null;
+    return { tipo: 'error', mensaje: e.message || String(e) };
   } finally {
     for (const p of [vepPage, ccma, mono]) {
       if (p && p !== page) try { await p.close(); } catch {}
@@ -658,6 +880,9 @@ async function automatizarVeps(clientes, log = console.log) {
       } else if (ruta === METODO_NO_ENCONTRADO) {
         resultados.metodoNoEncontrado.push(cuit);
         resultados.detalle[cuit] = { nombre, motivo: 'No se encontró el botón del método de pago en la página' };
+      } else if (ruta && ruta.tipo === 'error') {
+        resultados.error.push(cuit);
+        resultados.detalle[cuit] = { nombre, motivo: ruta.mensaje };
       } else if (ruta) {
         resultados.ok.push(cuit);
         resultados.pdfs[cuit] = ruta;
@@ -746,7 +971,7 @@ function imprimirResumenCategorizado(r, log) {
     log(`\n  ❌ ERROR GENERICO - ver logs/errores.txt (${r.error.length}):`);
     r.error.forEach(cuit => {
       const d = r.detalle[cuit] || { nombre: cuit };
-      log(`     • ${d.nombre} (${cuit})`);
+      log(`     • ${d.nombre} (${cuit})${d.motivo ? ` — ${d.motivo}` : ''}`);
     });
   }
 
