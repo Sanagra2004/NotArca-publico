@@ -3,15 +3,19 @@
 
 const path = require('path');
 const fs = require('fs');
+const { getDefaultDataDir, ensureDefaultConfig, ensurePrivateDataStructure } = require('./bootstrap');
 
 const BASE_DIR = path.resolve(__dirname, '..');
+const DEFAULT_DATA_DIR = getDefaultDataDir();
 // En una instalación comercial cada estudio puede guardar sus datos fuera del
 // directorio de la aplicación usando NOTARCA_DATA_DIR.
-const DATA_DIR = path.resolve(process.env.NOTARCA_DATA_DIR || path.join(BASE_DIR, 'data'));
+const DATA_DIR = path.resolve(process.env.NOTARCA_DATA_DIR || DEFAULT_DATA_DIR);
 const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
 
 function cargarConfiguracionLocal() {
-  if (!fs.existsSync(CONFIG_PATH)) return {};
+  ensurePrivateDataStructure(DATA_DIR);
+  ensureDefaultConfig(DATA_DIR);
+
   try {
     const contenido = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
     if (!contenido || typeof contenido !== 'object' || Array.isArray(contenido)) {

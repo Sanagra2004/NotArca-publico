@@ -1,0 +1,10 @@
+{
+  "version": "1.0.0",
+  "releaseDate": "2026-09-22T03:14:15.683Z",
+  "product": "proyecto-veps-js",
+  "notes": [
+    "Instalación para estudios contables.",
+    "Los datos del estudio quedan en C:\\NotArca\\DatosEstudio.",
+    "Compatibilidad con WhatsApp Web y ARCA/AFIP."
+  ]
+}
