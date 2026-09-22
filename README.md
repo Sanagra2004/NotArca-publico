@@ -31,6 +31,31 @@ Eso instala las dependencias y descarga el navegador que usa Playwright.
 
 ## Cómo usarlo
 
+### Ejecutable desktop para Windows
+
+Para distribuir la aplicación a estudios contables, se puede levantar como una app desktop con Electron:
+
+```bash
+npm install
+npm run desktop
+```
+
+Esto levanta la UI dentro de una ventana nativa y usa el mismo servidor local de la app en segundo plano. La carpeta de datos del estudio se crea por defecto en:
+
+```text
+C:\NotArca\DatosEstudio
+```
+
+Se puede sobreescribir con la variable de entorno `NOTARCA_DATA_DIR` si se quiere otra ubicación.
+
+Para generar un instalador de Windows:
+
+```bash
+npm run dist:win
+```
+
+El instalador queda en la carpeta `dist/` y se puede entregar a cada cliente sin que tenga que instalar Node.js ni correr comandos manuales.
+
 ### Modo panel (recomendado — el de los botones)
 
 ```bash

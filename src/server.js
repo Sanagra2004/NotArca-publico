@@ -318,10 +318,37 @@ app.get('/api/audit/estadisticas', async (req, res) => {
   } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
 });
 
-app.listen(PORT, async () => {
-  const url = `http://localhost:${PORT}`;
-  console.log(`\n  Panel corriendo en: ${url}\n  Abriendo navegador...\n`);
-  // Limpiar registros de auditoría muy antiguos al iniciar
-  try { limpiarAuditAntigua(30); } catch {}
-  try { await open(url); } catch {}
-});
+function startServer(options = {}) {
+  const { autoOpenBrowser = true } = options;
+
+  return new Promise((resolve, reject) => {
+    const server = app.listen(PORT, async () => {
+      const url = `http://localhost:${PORT}`;
+      console.log(`\n  Panel corriendo en: ${url}\n`);
+      if (autoOpenBrowser) {
+        console.log('  Abriendo navegador...\n');
+      }
+      // Limpiar registros de auditoría muy antiguos al iniciar
+      try { limpiarAuditAntigua(30); } catch {}
+      if (autoOpenBrowser) {
+        try { await open(url); } catch {}
+      }
+      resolve(server);
+    });
+    server.on('error', (err) => reject(err));
+  });
+}
+
+if (require.main === module) {
+  startServer({ autoOpenBrowser: true }).catch((error) => {
+    console.error('Error al iniciar el servidor:', error);
+    process.exit(1);
+  });
+}
+
+module.exports = {
+  app,
+  startServer,
+  emit,
+  emitirResumenFinal,
+};

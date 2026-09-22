@@ -2,14 +2,46 @@
   "name": "proyecto-veps-js",
   "version": "1.0.0",
   "description": "Automatizacion de descarga de VEPs (ARCA/AFIP) y envio por WhatsApp Web",
-  "main": "src/server.js",
+  "main": "electron/main.js",
   "scripts": {
     "start": "node src/server.js",
     "veps": "node src/run_veps.js",
     "whatsapp": "node src/run_whatsapp.js",
+    "desktop": "electron .",
+    "dist:win": "electron-builder --win",
+    "client-template": "node scripts/create-client-install.js",
+    "release:check": "node scripts/version-check.js",
     "postinstall": "playwright install chromium"
   },
+  "build": {
+    "appId": "com.notarca.desktop",
+    "productName": "NotArca",
+    "files": [
+      "src/**/*",
+      "public/**/*",
+      "electron/**/*",
+      "README.md",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "artifactName": "NotArca-${version}-setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  },
   "dependencies": {
+    "electron": "^31.7.1",
+    "electron-builder": "^24.13.1",
     "exceljs": "^4.4.0",
     "express": "^4.19.2",
     "open": "^8.4.2",
