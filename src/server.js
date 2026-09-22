@@ -25,6 +25,27 @@ function emit(msg) {
   }
 }
 
+function emitirResumenFinal(tipo, resultado, archivo, extras = {}) {
+  const resumen = {
+    tipo,
+    fecha: new Date().toISOString(),
+    archivo,
+    ok: resultado.ok || [],
+    yaPago: resultado.yaPago || [],
+    cambioClave: resultado.cambioClave || [],
+    claveEquivocada: resultado.claveEquivocada || [],
+    metodoNoEncontrado: resultado.metodoNoEncontrado || [],
+    saltados: resultado.saltados || [],
+    error: resultado.error || [],
+    detalle: resultado.detalle || {},
+    ...extras,
+  };
+  for (const res of sseClients) {
+    res.write(`data: ${JSON.stringify({ type: 'summary', summary: resumen, ts: Date.now() })}\n\n`);
+  }
+  return resumen;
+}
+
 app.get('/api/logs', (req, res) => {
   res.set({ 'Content-Type':'text/event-stream', 'Cache-Control':'no-cache', 'Connection':'keep-alive' });
   res.flushHeaders();
@@ -97,7 +118,9 @@ app.post('/api/veps', async (req, res) => {
     emit(`Metodo no encontrado: ${(r.metodoNoEncontrado || []).length}`);
     emit(`Saltados        : ${r.saltados.length}`);
     emit(`Con error       : ${r.error.length}`);
-    emit(`Resumen guardado : ${guardarResumen('Descarga de VEPs - Monotributo', r)}`);
+    const archivoResumen = guardarResumen('Descarga de VEPs - Monotributo', r);
+    emit(`Resumen guardado : ${archivoResumen}`);
+    emitirResumenFinal('Descarga de VEPs - Monotributo', r, archivoResumen);
   } catch (e) { emit(`ERROR: ${e.message}`); }
   finally { busy = false; emit('-- Tarea terminada --'); }
 });
@@ -124,14 +147,19 @@ app.post('/api/whatsapp', async (req, res) => {
     emit(`Sin tel     : ${r.sinTelefono.length} -> ${JSON.stringify(r.sinTelefono)}`);
     emit(`Sin PDF     : ${r.sinPdf.length} -> ${JSON.stringify(r.sinPdf)}`);
     emit(`Con error   : ${r.error.length} -> ${JSON.stringify(r.error)}`);
-    emit(`Resumen guardado : ${guardarResumen('Envío por WhatsApp - Monotributo', {
+    const resumenWhatsapp = {
       ok: r.ok || [], error: r.error || [], saltados: r.saltados || [],
       yaPago: [], cambioClave: [], claveEquivocada: [], metodoNoEncontrado: [],
       detalle: {},
-    }, [
+    };
+    const archivoResumen = guardarResumen('Envío por WhatsApp - Monotributo', resumenWhatsapp, [
       { titulo: 'Sin teléfono', valores: r.sinTelefono || [] },
       { titulo: 'Sin PDF', valores: r.sinPdf || [] },
-    ])}`);
+    ]);
+    emit(`Resumen guardado : ${archivoResumen}`);
+    emitirResumenFinal('Envío por WhatsApp - Monotributo', resumenWhatsapp, archivoResumen, {
+      sinTelefono: r.sinTelefono || [], sinPdf: r.sinPdf || [],
+    });
   } catch (e) { emit(`ERROR: ${e.message}`); }
   finally { busy = false; emit('-- Tarea terminada --'); }
 });
@@ -158,15 +186,25 @@ app.post('/api/full', async (req, res) => {
     emit(`\n=== RESUMEN FLUJO COMPLETO ===`);
     emit(`VEPs: OK ${rV.ok.length} / Ya al dia ${rV.yaPago.length} / Saltados ${rV.saltados.length} / Errores ${rV.error.length}`);
     emit(`WhatsApp: OK ${rW.ok.length} / Sin tel ${rW.sinTelefono.length} / Sin PDF ${rW.sinPdf.length} / Errores ${rW.error.length}`);
-    emit(`Resumen VEPs guardado : ${guardarResumen('Flujo completo - Descarga de VEPs', rV)}`);
-    emit(`Resumen WhatsApp guardado : ${guardarResumen('Flujo completo - Envío por WhatsApp', {
+    const archivoVeps = guardarResumen('Flujo completo - Descarga de VEPs', rV);
+    const resumenWhatsapp = {
       ok: rW.ok || [], error: rW.error || [], saltados: rW.saltados || [],
       yaPago: [], cambioClave: [], claveEquivocada: [], metodoNoEncontrado: [],
       detalle: {},
-    }, [
+    };
+    const archivoWhatsapp = guardarResumen('Flujo completo - Envío por WhatsApp', resumenWhatsapp, [
       { titulo: 'Sin teléfono', valores: rW.sinTelefono || [] },
       { titulo: 'Sin PDF', valores: rW.sinPdf || [] },
-    ])}`);
+    ]);
+    emit(`Resumen VEPs guardado : ${archivoVeps}`);
+    emit(`Resumen WhatsApp guardado : ${archivoWhatsapp}`);
+    emitirResumenFinal('Flujo completo', rV, archivoVeps, {
+      whatsapp: {
+        ...resumenWhatsapp,
+        sinTelefono: rW.sinTelefono || [], sinPdf: rW.sinPdf || [],
+        archivo: archivoWhatsapp,
+      },
+    });
   } catch (e) { emit(`ERROR: ${e.message}`); }
   finally { busy = false; emit('-- Tarea terminada --'); }
 });
@@ -192,6 +230,7 @@ app.post('/api/autonomos', async (req, res) => {
     emit(`Sin deuda   : ${r.yaPago.length} -> ${JSON.stringify(r.yaPago)}`);
     emit(`Saltados    : ${r.saltados.length} -> ${JSON.stringify(r.saltados)}`);
     emit(`Con error   : ${r.error.length} -> ${JSON.stringify(r.error)}`);
+    emitirResumenFinal('Descarga de Autónomos', r, null);
   } catch (e) { emit(`ERROR: ${e.message}`); }
   finally { busy = false; emit('-- Tarea terminada --'); }
 });
@@ -218,6 +257,9 @@ app.post('/api/whatsapp-autonomos', async (req, res) => {
     emit(`Sin tel     : ${r.sinTelefono.length} -> ${JSON.stringify(r.sinTelefono)}`);
     emit(`Sin PDF     : ${r.sinPdf.length} -> ${JSON.stringify(r.sinPdf)}`);
     emit(`Con error   : ${r.error.length} -> ${JSON.stringify(r.error)}`);
+    emitirResumenFinal('Envío por WhatsApp - Autónomos', {
+      ok: r.ok || [], error: r.error || [], saltados: r.saltados || [], detalle: {},
+    }, null, { sinTelefono: r.sinTelefono || [], sinPdf: r.sinPdf || [] });
   } catch (e) { emit(`ERROR: ${e.message}`); }
   finally { busy = false; emit('-- Tarea terminada --'); }
 });
@@ -244,6 +286,12 @@ app.post('/api/full-autonomos', async (req, res) => {
     emit(`\n=== RESUMEN FLUJO COMPLETO AUTÓNOMOS ===`);
     emit(`Autónomos: OK ${rA.ok.length} / Sin deuda ${rA.yaPago.length} / Saltados ${rA.saltados.length} / Errores ${rA.error.length}`);
     emit(`WhatsApp: OK ${rW.ok.length} / Sin tel ${rW.sinTelefono.length} / Sin PDF ${rW.sinPdf.length} / Errores ${rW.error.length}`);
+    emitirResumenFinal('Flujo completo de Autónomos', rA, null, {
+      whatsapp: {
+        ok: rW.ok || [], error: rW.error || [], saltados: rW.saltados || [],
+        sinTelefono: rW.sinTelefono || [], sinPdf: rW.sinPdf || [], detalle: {},
+      },
+    });
   } catch (e) { emit(`ERROR: ${e.message}`); }
   finally { busy = false; emit('-- Tarea terminada --'); }
 });

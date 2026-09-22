@@ -34,11 +34,37 @@ class SelectorMetodoPago {
   constructor(ccmaInicial, log = console.log) {
     this.pagina = ccmaInicial;
     this.log = log;
+    this.dialogAceptado = false;
+  }
+
+  async contextosPago() {
+    await this.actualizarPaginaDePagos();
+    const contextos = [];
+    const paginas = [...new Set([
+      this.pagina,
+      ...this.pagina.context().pages().filter(esPaginaDePagos),
+    ])];
+    for (const pagina of paginas) {
+      for (const marco of pagina.frames()) {
+        if (!contextos.includes(marco)) contextos.push(marco);
+      }
+    }
+    return contextos;
   }
 
   async actualizarPaginaDePagos() {
     try {
-      const pagina = this.pagina.context().pages().find(esPaginaDePagos);
+      const paginas = this.pagina.context().pages().filter(esPaginaDePagos);
+      let pagina = null;
+      for (const candidata of paginas) {
+        if (await candidata.getByText('Medios de pago', { exact: false }).first()
+          .isVisible({ timeout: 200 }).catch(() => false)) {
+          pagina = candidata;
+          break;
+        }
+      }
+      // No cambiar a una pestaña antigua solo por pertenecer a seti.afip:
+      // ARCA puede dejar varias pestañas abiertas durante la misma corrida.
       if (pagina && pagina !== this.pagina) {
         this.pagina = pagina;
         await this.pagina.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => {});
@@ -69,17 +95,19 @@ class SelectorMetodoPago {
     while (Date.now() - t0 < 8000) {
       await this.actualizarPaginaDePagos();
       try {
-        const btn = this.pagina.getByRole('button', { name: /^aceptar$/i }).first();
-        if (await btn.isVisible({ timeout: 300 }).catch(() => false)) return true;
-        const aceptarInput = this.pagina.locator("input[type='submit'][value*='ACEPTAR' i], input[type='button'][value*='ACEPTAR' i]").first();
-        if (await aceptarInput.isVisible({ timeout: 200 }).catch(() => false)) return true;
+        for (const marco of await this.contextosPago()) {
+          const btn = marco.getByRole('button', { name: /^aceptar$/i }).first();
+          if (await btn.isVisible({ timeout: 300 }).catch(() => false)) return true;
+          const aceptarInput = marco.locator("input[type='submit'][value*='ACEPTAR' i], input[type='button'][value*='ACEPTAR' i]").first();
+          if (await aceptarInput.isVisible({ timeout: 200 }).catch(() => false)) return true;
+        }
       } catch {}
       const url = this.pagina.url();
       if (url.includes('seti.afip') && !url.includes('veps-a-enviar')) return true;
-      if (
-        await this.pagina.getByText('Ver Detalle', { exact: false }).first()
-          .isVisible({ timeout: 200 }).catch(() => false)
-      ) return true;
+      for (const marco of await this.contextosPago()) {
+        if (await marco.getByText('Ver Detalle', { exact: false }).first()
+          .isVisible({ timeout: 200 }).catch(() => false)) return true;
+      }
       await sleep(300);
     }
     return false;
@@ -114,7 +142,9 @@ class SelectorMetodoPago {
   // Formulario clasico de ARCA: los medios aparecen como input[type=image].
   async _estrategiaFormularioClasico(idBoton, aliases, metodo) {
     this.log('  [7/7] Estrategia 0: formulario clásico de ARCA...');
-    const resultado = await this.pagina.evaluate(({ id, aliases }) => {
+    const contextos = await this.contextosPago();
+    for (const marco of contextos) {
+      const resultado = await marco.evaluate(({ id, aliases }) => {
       const texto = (el) => [
         el.getAttribute('id') || '',
         el.getAttribute('name') || '',
@@ -136,38 +166,41 @@ class SelectorMetodoPago {
       candidata.scrollIntoView({ block: 'center' });
       candidata.click();
       return { ok: true, total: imagenes.length, descripcion: texto(candidata).slice(0, 160) };
-    }, { id: idBoton, aliases });
-    if (resultado.ok) {
-      this.log(`     Medio clásico detectado (${resultado.descripcion})`);
-      if (await this.clickFunciono()) return { ok: true, via: 'input[type=image]' };
-    } else {
-      this.log(`     No se encontró medio clásico para ${metodo} (${resultado.total} imágenes)`);
+      }, { id: idBoton, aliases });
+      if (resultado.ok) {
+        this.log(`     Medio clásico detectado (${resultado.descripcion})`);
+        if (await this.clickFunciono()) return { ok: true, via: 'input[type=image]' };
+      }
     }
+    this.log(`     No se encontró medio clásico para ${metodo}`);
     return { ok: false };
   }
 
   // Playwright getByText (mas confiable para React).
   async _estrategiaPlaywrightTexto(textosPW) {
     this.log('  [7/7] Estrategia 1: Playwright getByText...');
-    for (const t of textosPW) {
-      try {
-        const candidatos = [
-          this.pagina.locator(`button:has-text("${t}")`).first(),
-          this.pagina.locator(`[role="button"]:has-text("${t}")`).first(),
-          this.pagina.locator(`div:has-text("${t}")`).filter({ has: this.pagina.locator('img') }).first(),
-          this.pagina.getByText(t, { exact: false }).first(),
-        ];
-        for (const el of candidatos) {
-          if (await el.isVisible({ timeout: 1500 }).catch(() => false)) {
-            await el.click({ timeout: 3000, force: true });
-            if (await this.clickFunciono()) {
-              return { ok: true, via: `Playwright text="${t}"` };
-            } else {
+    for (const marco of await this.contextosPago()) {
+      for (const t of textosPW) {
+        try {
+          const candidatos = [
+            marco.locator(`button:has-text("${t}")`).first(),
+            marco.locator(`[role="button"]:has-text("${t}")`).first(),
+            marco.locator(`div:has-text("${t}")`).filter({ has: marco.locator('img') }).first(),
+            marco.getByText(t, { exact: false }).first(),
+          ];
+          for (const el of candidatos) {
+            if (await el.isVisible({ timeout: 1500 }).catch(() => false)) {
+              await el.click({ timeout: 3000, force: true });
+              if (await this.clickFunciono()) {
+                return { ok: true, via: `Playwright text="${t}"` };
+              }
               this.log(`     Click se hizo pero modal no aparecio, sigo`);
+            } else {
+              continue;
             }
           }
-        }
-      } catch (e) { /* siguiente texto */ }
+        } catch (e) { /* siguiente texto */ }
+      }
     }
     return { ok: false };
   }
@@ -227,7 +260,8 @@ class SelectorMetodoPago {
   // JS evaluate con scan agresivo.
   async _estrategiaJsScan(idBoton, aliases) {
     this.log('  [7/7] Estrategia 3: JS scan agresivo...');
-    const r = await this.pagina.evaluate(({ id, aliases }) => {
+    for (const marco of await this.contextosPago()) {
+      const r = await marco.evaluate(({ id, aliases }) => {
       function clickElem(el) {
         if (!el) return false;
         try { el.scrollIntoView({ block: 'center' }); el.click(); return true; }
@@ -265,12 +299,12 @@ class SelectorMetodoPago {
         if (clickElem(card)) return { ok: true, via: `text alias="${c.alias}"` };
       }
       return { ok: false };
-    }, { id: idBoton, aliases });
+      }, { id: idBoton, aliases });
 
-    if (r.ok) {
-      if (await this.clickFunciono()) {
-        return { ok: true, via: `JS: ${r.via}` };
-      } else {
+      if (r.ok) {
+        if (await this.clickFunciono()) {
+          return { ok: true, via: `JS: ${r.via}` };
+        }
         this.log(`     JS click se hizo pero modal no aparecio`);
       }
     }
@@ -280,7 +314,9 @@ class SelectorMetodoPago {
   async _estrategiaReintento(idBoton, aliases) {
     this.log('  [7/7] Reintento controlado del método de pago...');
     for (let intento = 1; intento <= 3; intento++) {
-      const reintento = await this.pagina.evaluate(({ id, aliases }) => {
+      let reintento = false;
+      for (const marco of await this.contextosPago()) {
+        reintento = await marco.evaluate(({ id, aliases }) => {
         const normalizar = (valor) => String(valor || '')
           .normalize('NFD')
           .replace(/[̀-ͯ]/g, '')
@@ -307,7 +343,9 @@ class SelectorMetodoPago {
         candidato.scrollIntoView({ block: 'center' });
         candidato.click();
         return true;
-      }, { id: idBoton, aliases }).catch(() => false);
+        }, { id: idBoton, aliases }).catch(() => false);
+        if (reintento) break;
+      }
       if (reintento) {
         this.log(`     Reintento ${intento}/3 ejecutado`);
         if (await this.clickFunciono()) return { ok: true, via: `reintento ${intento}` };
@@ -370,7 +408,10 @@ class SelectorMetodoPago {
     const idBoton = METODOS_ID[metodo] || '1002';
     const idxBoton = METODO_INDEX[metodo] ?? 2;
     this.log(`  [7/7] Metodo: ${metodo} (id=${idBoton}, posicion=${idxBoton})`);
-    this.pagina.on('dialog', d => d.accept().catch(() => {}));
+    this.pagina.on('dialog', d => {
+      this.dialogAceptado = true;
+      d.accept().catch(() => {});
+    });
 
     const textosPW = TEXTOS_PLAYWRIGHT[metodo] || [metodo];
     const aliases = (ALIAS_METODO[metodo] || [metodo.toLowerCase()]).map(s => s.toLowerCase());
@@ -399,6 +440,11 @@ class SelectorMetodoPago {
     if (clickeado.ok) {
       this.log(`  [7/7] Metodo clickeado via: ${clickeado.via}`);
     } else {
+      if (this.dialogAceptado) {
+        this.log('  [7/7] Medio confirmado por diálogo nativo de ARCA');
+        await sleep(1500);
+        return { ok: true, pagina: this.pagina };
+      }
       this.log(`  [7/7] ⚠ No se pudo clickear el metodo. Dump de cards visibles:`);
       await this._dumpCardsVisibles();
       return { ok: false, pagina: this.pagina };
@@ -428,6 +474,7 @@ class SelectorMetodoPago {
 
     return { ok: true, pagina: this.pagina };
   }
+
 }
 
 module.exports = { SelectorMetodoPago };
