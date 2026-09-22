@@ -34,6 +34,7 @@ class SelectorMetodoPago {
   constructor(ccmaInicial, log = console.log) {
     this.pagina = ccmaInicial;
     this.log = log;
+    this.dialogAceptado = false;
   }
 
   async contextosPago() {
@@ -62,7 +63,8 @@ class SelectorMetodoPago {
           break;
         }
       }
-      pagina = pagina || paginas.find(candidata => candidata !== this.pagina) || paginas[0];
+      // No cambiar a una pestaña antigua solo por pertenecer a seti.afip:
+      // ARCA puede dejar varias pestañas abiertas durante la misma corrida.
       if (pagina && pagina !== this.pagina) {
         this.pagina = pagina;
         await this.pagina.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => {});
@@ -406,7 +408,10 @@ class SelectorMetodoPago {
     const idBoton = METODOS_ID[metodo] || '1002';
     const idxBoton = METODO_INDEX[metodo] ?? 2;
     this.log(`  [7/7] Metodo: ${metodo} (id=${idBoton}, posicion=${idxBoton})`);
-    this.pagina.on('dialog', d => d.accept().catch(() => {}));
+    this.pagina.on('dialog', d => {
+      this.dialogAceptado = true;
+      d.accept().catch(() => {});
+    });
 
     const textosPW = TEXTOS_PLAYWRIGHT[metodo] || [metodo];
     const aliases = (ALIAS_METODO[metodo] || [metodo.toLowerCase()]).map(s => s.toLowerCase());
@@ -435,6 +440,11 @@ class SelectorMetodoPago {
     if (clickeado.ok) {
       this.log(`  [7/7] Metodo clickeado via: ${clickeado.via}`);
     } else {
+      if (this.dialogAceptado) {
+        this.log('  [7/7] Medio confirmado por diálogo nativo de ARCA');
+        await sleep(1500);
+        return { ok: true, pagina: this.pagina };
+      }
       this.log(`  [7/7] ⚠ No se pudo clickear el metodo. Dump de cards visibles:`);
       await this._dumpCardsVisibles();
       return { ok: false, pagina: this.pagina };
@@ -464,6 +474,7 @@ class SelectorMetodoPago {
 
     return { ok: true, pagina: this.pagina };
   }
+
 }
 
 module.exports = { SelectorMetodoPago };

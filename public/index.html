@@ -146,6 +146,21 @@
     .audit-item-cuit { font-weight: 600; font-family: ui-monospace; }
     .audit-item-date { color: var(--muted); font-size: 12px; }
     .audit-empty { color: var(--muted); font-style: italic; padding: 20px 12px; text-align: center; }
+    .run-summary { display: none; }
+    .run-summary.visible { display: block; }
+    .summary-meta { color: var(--muted); font-size: 12px; margin-bottom: 14px; }
+    .summary-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+    .summary-stat { padding: 12px; border-radius: 8px; background: var(--panel-2); border-left: 4px solid var(--border); }
+    .summary-stat strong { display: block; font-size: 22px; }
+    .summary-stat span { color: var(--muted); font-size: 11px; }
+    .summary-stat.ok { border-left-color: var(--green); }
+    .summary-stat.warn { border-left-color: var(--yellow); }
+    .summary-stat.err { border-left-color: var(--red); }
+    .summary-section { margin-top: 16px; }
+    .summary-section h3 { font-size: 13px; margin: 0 0 8px; }
+    .summary-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+    .summary-list li { padding: 8px 10px; background: var(--panel-2); border-radius: 6px; font-size: 12px; }
+    .summary-list li small { display: block; color: var(--muted); margin-top: 2px; }
 
     .notification-banner { position: fixed; top: 0; left: 0; right: 0; z-index: 9999;
                           background: linear-gradient(135deg, var(--red) 0%, #dc2626 100%);
@@ -322,6 +337,12 @@
     </section>
 
     <section class="card full">
+      <h2>📌 Resumen de la última corrida</h2>
+      <p>Resultado final por cliente, incluyendo errores y situaciones que requieren revisión.</p>
+      <div id="runSummary" class="run-summary"></div>
+    </section>
+
+    <section class="card full">
       <h2>✅ Auditoría de VEPs</h2>
       <p>Comparación entre VEPs descargados y enviados. Identifica cuáles están pendientes de envío.</p>
       <div id="auditArea" style="margin-top:14px;"></div>
@@ -431,9 +452,59 @@
       logs.appendChild(span);
       logs.scrollTop = logs.scrollHeight;
     }
+    function escapeHtml(value) {
+      return String(value ?? '').replace(/[&<>"']/g, (char) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+      }[char]));
+    }
+    function renderRunSummary(summary) {
+      const target = $('runSummary');
+      if (!target || !summary) return;
+      const categorias = [
+        ['VEPs descargados', summary.ok, 'ok'],
+        ['Ya al día', summary.yaPago, ''],
+        ['Método no encontrado', summary.metodoNoEncontrado, 'warn'],
+        ['Cambio de clave', summary.cambioClave, 'warn'],
+        ['Contraseña equivocada', summary.claveEquivocada, 'err'],
+        ['Saltados', summary.saltados, 'warn'],
+        ['Con error', summary.error, 'err'],
+      ];
+      const total = categorias.reduce((n, [, valores]) => n + (valores || []).length, 0);
+      let html = `<div class="summary-meta"><strong>${escapeHtml(summary.tipo || 'Corrida')}</strong> · ${new Date(summary.fecha).toLocaleString('es-AR')}`;
+      if (summary.archivo) html += ` · Resumen TXT: ${escapeHtml(summary.archivo)}`;
+      html += '</div><div class="summary-stats">';
+      for (const [titulo, valores, clase] of categorias) {
+        html += `<div class="summary-stat ${clase}"><strong>${(valores || []).length}</strong><span>${titulo}</span></div>`;
+      }
+      html += `</div><div class="summary-meta" style="margin-top:10px;">${total} estados informados</div>`;
+      for (const [titulo, valores, clase] of categorias) {
+        if (!valores || valores.length === 0) continue;
+        html += `<div class="summary-section"><h3>${titulo}</h3><ul class="summary-list">`;
+        for (const cuit of valores) {
+          const detalle = (summary.detalle && summary.detalle[cuit]) || {};
+          html += `<li><strong>${escapeHtml(detalle.nombre || 'Cliente')}</strong> · CUIT ${escapeHtml(cuit)}${detalle.motivo ? `<small>${escapeHtml(detalle.motivo)}</small>` : ''}</li>`;
+        }
+        html += '</ul></div>';
+      }
+      if (summary.whatsapp) {
+        const w = summary.whatsapp;
+        html += `<div class="summary-section"><h3>WhatsApp</h3><div class="summary-stats">
+          <div class="summary-stat ok"><strong>${(w.ok || []).length}</strong><span>Enviados</span></div>
+          <div class="summary-stat warn"><strong>${(w.sinTelefono || []).length}</strong><span>Sin teléfono</span></div>
+          <div class="summary-stat warn"><strong>${(w.sinPdf || []).length}</strong><span>Sin PDF</span></div>
+          <div class="summary-stat err"><strong>${(w.error || []).length}</strong><span>Errores</span></div>
+        </div></div>`;
+      }
+      target.innerHTML = html;
+      target.classList.add('visible');
+    }
     const ev = new EventSource('/api/logs');
     ev.onmessage = (e) => {
-      try { const { msg } = JSON.parse(e.data); if (msg) appendLog(msg); } catch {}
+      try {
+        const evento = JSON.parse(e.data);
+        if (evento.msg) appendLog(evento.msg);
+        if (evento.type === 'summary') renderRunSummary(evento.summary);
+      } catch {}
     };
 
     function setBusy(yes, msg = '', target = 'monotributo') {
