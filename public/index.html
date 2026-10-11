@@ -56,12 +56,10 @@
                       text-transform: uppercase; margin-bottom: 16px; }
     .welcome-content h1 { margin: 0; font-size: clamp(32px, 6vw, 58px); line-height: 1.05;
                           letter-spacing: -0.04em; }
-    .welcome-content > p { color: var(--muted); font-size: 16px; line-height: 1.6;
+    .welcome-content > p { color: #cbd5e1; font-size: 16px; line-height: 1.6;
                            max-width: 570px; margin: 18px auto 34px; }
-    .welcome-credits { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0;
-                       padding: 20px 24px 18px; text-align: center;
-                       background: linear-gradient(180deg, transparent 0%, rgba(7, 13, 27, 0.82) 34%,
-                       rgba(7, 13, 27, 0.98) 100%); animation: credits-rise 1.35s ease-out both; }
+    .welcome-credits { position: relative; z-index: 2; padding: 22px 24px 18px; text-align: center;
+                       background: #070d1b; border-top: 1px solid #1e293b; }
     .welcome-credits p { margin: 0; color: #cbd5e1; font-size: 12px; line-height: 1.65; }
     .welcome-credits strong { color: var(--primary); font-weight: 700; }
     .welcome-credits a { color: #bae6fd; text-decoration: none; font-weight: 600;
@@ -101,6 +99,112 @@
     .welcome-option .welcome-icon { display: grid; }
     .back-home { margin-top: 0; display: none; }
     .back-home.visible { display: inline-flex; }
+
+    /* ── Pantalla de inicio: animaciones e información ── */
+    .welcome-page { background: #0b1220; color: #e2e8f0; }
+    .welcome-screen { background: radial-gradient(900px 500px at 20% 10%, rgba(37,99,235,.35), transparent 60%),
+                      radial-gradient(800px 500px at 90% 80%, rgba(22,163,74,.22), transparent 60%), #0b1220; }
+    .rise { opacity: 0; transform: translateY(18px); animation: rise .8s cubic-bezier(.2,.7,.2,1) forwards; }
+    .rise.d1 { animation-delay: .1s; } .rise.d2 { animation-delay: .25s; } .rise.d3 { animation-delay: .4s; }
+    .rise.d4 { animation-delay: .6s; } .rise.d5 { animation-delay: .8s; }
+    @keyframes rise { to { opacity: 1; transform: translateY(0); } }
+
+    .node { position: absolute; z-index: -1; border-radius: 999px; background: #38bdf8;
+            box-shadow: 0 0 18px 4px rgba(56,189,248,.45); animation: drift 9s ease-in-out infinite; }
+    .node.g { background: #4ade80; box-shadow: 0 0 18px 4px rgba(74,222,128,.4); }
+    @keyframes drift { 0%, 100% { transform: translate(0,0); opacity: .35; } 50% { transform: translate(18px,-26px); opacity: 1; } }
+
+    .hl { background: linear-gradient(90deg, #38bdf8, #4ade80) no-repeat 0 100% / 0% 4px;
+          animation: underline 1s 1s ease-out forwards; padding-bottom: 4px; }
+    @keyframes underline { to { background-size: 100% 4px; } }
+
+    .welcome-option .shine { position: absolute; top: 0; left: -60%; width: 40%; height: 100%;
+                             background: linear-gradient(100deg, transparent, rgba(255,255,255,.12), transparent);
+                             transform: skewX(-20deg); transition: left .7s ease; pointer-events: none; }
+    .welcome-option:hover .shine, .welcome-option:focus-visible .shine { left: 130%; }
+
+    .scroll-hint { position: absolute; bottom: 28px; left: 50%; margin-left: -45px; width: 90px; z-index: 1;
+                   display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 11px;
+                   color: #94a3b8; letter-spacing: .1em; text-transform: uppercase; text-decoration: none; }
+    .scroll-hint svg { animation: bob 1.8s ease-in-out infinite; }
+    @keyframes bob { 0%, 100% { transform: translateY(0); opacity: .5; } 50% { transform: translateY(8px); opacity: 1; } }
+
+    .info-section { padding: 88px clamp(20px, 6vw, 80px); }
+    .info-section.alt { background: #0f1a2e; }
+    .info-inner { max-width: 1100px; margin: 0 auto; }
+    .info-kicker { font-size: 12px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; color: #38bdf8; }
+    .info-kicker.green { color: #4ade80; }
+    .info-section h2 { margin: 12px 0 10px; font-size: clamp(26px, 4vw, 38px); letter-spacing: -.03em; color: #f8fafc; }
+    .info-lead { margin: 0 0 44px; max-width: 600px; font-size: 16px; line-height: 1.65; color: #94a3b8; }
+
+    .reveal { opacity: 1; }
+    @supports (animation-timeline: view()) {
+      .reveal { opacity: 0; transform: translateY(40px); animation: reveal linear both;
+                animation-timeline: view(); animation-range: entry 0% entry 55%; }
+      .reveal.s2 { animation-range: entry 10% entry 65%; }
+      .reveal.s3 { animation-range: entry 20% entry 75%; }
+    }
+    @keyframes reveal { to { opacity: 1; transform: translateY(0); } }
+
+    .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 28px; }
+    .step .num { width: 44px; height: 44px; border-radius: 999px; display: grid; place-items: center;
+                 background: var(--primary); color: #fff; font-weight: 800; animation: pulse 3.2s ease-in-out infinite; }
+    .step:nth-child(2) .num { animation-delay: .8s; } .step:nth-child(3) .num { background: var(--green); animation-delay: 1.6s; }
+    .step:nth-child(4) .num { background: var(--yellow); animation-delay: 2.4s; }
+    @keyframes pulse { 0%, 70%, 100% { box-shadow: 0 0 0 0 rgba(56,189,248,0); } 15% { box-shadow: 0 0 0 10px rgba(56,189,248,.28); } }
+    .flowline { position: relative; height: 3px; margin: 20px 0; background: rgba(148,163,184,.25); border-radius: 3px; overflow: hidden; }
+    .flowline::after { content: ""; position: absolute; top: 0; left: 0; height: 100%; width: 30%;
+                       background: linear-gradient(90deg, transparent, #38bdf8, transparent); animation: travel 3.2s linear infinite; }
+    @keyframes travel { from { left: -30%; } to { left: 100%; } }
+    .step h3 { margin: 0 0 6px; font-size: 17px; color: #f1f5f9; }
+    .step p { margin: 0; font-size: 14px; line-height: 1.6; color: #94a3b8; }
+
+    .live-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 40px; align-items: center; }
+    .live-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; font-size: 15px; color: #cbd5e1; }
+    .live-list li { display: flex; gap: 10px; align-items: center; }
+    .live-list li::before { content: ""; width: 8px; height: 8px; border-radius: 99px; background: #4ade80; flex: none; }
+    .live-list li:nth-child(2)::before { background: #fbbf24; } .live-list li:nth-child(3)::before { background: #38bdf8; }
+    .demo-box { border: 1px solid #1e293b; border-radius: 14px; background: #0f172a; overflow: hidden;
+                box-shadow: 0 20px 40px rgba(0,0,0,.4); margin-bottom: 16px; }
+    .demo-bar { padding: 10px 14px; border-bottom: 1px solid #1e293b; font-size: 12px; color: #64748b; }
+    .demo-console { padding: 16px; font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: 12.5px;
+                    line-height: 1.9; min-height: 190px; }
+    .demo-line { opacity: 0; white-space: nowrap; overflow: hidden; width: 0; animation: type 12s steps(44, end) infinite; }
+    .demo-line.l1 { animation-delay: .5s; color: #93c5fd; } .demo-line.l2 { animation-delay: 1.8s; color: #93c5fd; }
+    .demo-line.l3 { animation-delay: 3.1s; color: #4ade80; } .demo-line.l4 { animation-delay: 4.4s; color: #93c5fd; }
+    .demo-line.l5 { animation-delay: 5.7s; color: #4ade80; } .demo-line.l6 { animation-delay: 7s; color: #4ade80; }
+    @keyframes type { 0% { opacity: 1; width: 0; } 8% { opacity: 1; width: 100%; } 85% { opacity: 1; width: 100%; } 95%, 100% { opacity: 0; width: 100%; } }
+    .caret { display: inline-block; width: 8px; height: 15px; background: #38bdf8; vertical-align: -2px; animation: blink 1s steps(1) infinite; }
+    @keyframes blink { 50% { opacity: 0; } }
+    .demo-stats { padding: 18px; }
+    .demo-stats-head { display: flex; justify-content: space-between; margin-bottom: 14px; font-size: 13px; font-weight: 700; color: #f1f5f9; }
+    .demo-stats-head small { font-size: 11px; font-weight: 400; color: #64748b; }
+    .demo-nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .demo-num { padding: 12px; border-radius: 8px; border-left: 3px solid var(--green); background: #111c33; }
+    .demo-num.warn { border-left-color: var(--yellow); }
+    .demo-num span { display: flex; align-items: center; gap: 6px; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: #64748b; font-weight: 700; }
+    .demo-num b { display: block; font-size: 24px; color: #4ade80; }
+    .demo-num.warn b { color: #fbbf24; }
+    @property --n { syntax: "<integer>"; initial-value: 0; inherits: false; }
+    .count { animation: counting 2.4s .3s ease-out both; counter-reset: n var(--n); }
+    .count::before { content: counter(n); }
+    @keyframes counting { from { --n: 0; } }
+    .c-desc { --n: 48; } .c-env { --n: 45; } .c-pen { --n: 3; }
+    .ping { position: relative; display: inline-block; width: 10px; height: 10px; border-radius: 99px; background: #fbbf24; }
+    .ping::after { content: ""; position: absolute; inset: 0; border-radius: 99px; background: #fbbf24; animation: ping 1.6s ease-out infinite; }
+    @keyframes ping { to { transform: scale(3.2); opacity: 0; } }
+    .demo-progress { margin-top: 16px; height: 8px; border-radius: 99px; background: #1e293b; overflow: hidden; }
+    .demo-progress i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #2563eb, #38bdf8); animation: fill 5s ease-in-out infinite; }
+    @keyframes fill { 0% { width: 4%; } 80%, 100% { width: 100%; } }
+
+    .feat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; }
+    .feat { padding: 24px; border-radius: 14px; border: 1px solid #1e293b; background: rgba(15,23,42,.9);
+            transition: transform .25s ease, border-color .25s ease; }
+    .feat:hover { transform: translateY(-6px); border-color: #38bdf8; }
+    .feat svg { transition: transform .4s ease; }
+    .feat:hover svg { transform: rotate(-8deg) scale(1.12); }
+    .feat h3 { margin: 16px 0 6px; font-size: 16px; color: #f1f5f9; }
+    .feat p { margin: 0; font-size: 14px; line-height: 1.6; color: #94a3b8; }
 
     .full { grid-column: 1 / -1; }
     .logs { background: var(--panel-2); color: #cbd5e1;
@@ -223,6 +327,11 @@
     }
     @media (prefers-reduced-motion: reduce) {
       .welcome-option, .welcome-option::after, .welcome-credits { transition: none; animation: none; }
+      .rise, .reveal { animation: none; opacity: 1; transform: none; }
+      .node, .scroll-hint svg, .flowline::after, .step .num, .caret, .ping::after, .demo-progress i, .count { animation: none; }
+      .demo-line { animation: none; opacity: 1; width: 100%; }
+      .hl { animation: none; background-size: 100% 4px; }
+      .feat, .welcome-option .shine { transition: none; }
       .welcome-option:hover:not(:disabled), .welcome-option:focus-visible:not(:disabled) { transform: none; }
     }
     @media (max-width: 640px) {
@@ -236,32 +345,126 @@
   </style>
 </head>
 <body>
-  <section id="welcomeScreen" class="welcome-screen" aria-labelledby="welcomeTitle">
+  <div id="welcomeScreen" class="welcome-page">
+  <section class="welcome-screen" aria-labelledby="welcomeTitle">
     <video class="welcome-video" autoplay muted loop playsinline preload="metadata" aria-hidden="true">
       <source src="/red-de-nodos.mp4" type="video/mp4">
     </video>
+    <span class="node" style="width:8px;height:8px;left:8%;top:24%"></span>
+    <span class="node g" style="width:6px;height:6px;left:16%;top:62%;animation-delay:-2s"></span>
+    <span class="node" style="width:10px;height:10px;left:30%;top:14%;animation-delay:-4s"></span>
+    <span class="node g" style="width:7px;height:7px;left:72%;top:20%;animation-delay:-1s"></span>
+    <span class="node" style="width:9px;height:9px;left:86%;top:52%;animation-delay:-5s"></span>
+    <span class="node g" style="width:6px;height:6px;left:58%;top:74%;animation-delay:-3s"></span>
     <div class="welcome-content">
-      <div class="welcome-kicker">Panel de gestión</div>
-      <h1 id="welcomeTitle">Bienvenido a <span id="estudioNombre">NotArca</span></h1>
-      <p>Elegí el tipo de contribuyente para comenzar a gestionar VEPs, envíos por WhatsApp y el seguimiento de tus clientes.</p>
-      <div class="welcome-options">
+      <div class="welcome-kicker rise d1">Panel de gestión</div>
+      <h1 id="welcomeTitle" class="rise d2">Bienvenido a <span id="estudioNombre">NotArca</span></h1>
+      <p class="rise d3">Descargá los VEPs de ARCA, enviálos por <span class="hl">WhatsApp</span> y controlá qué cliente quedó pendiente. Elegí el tipo de contribuyente para comenzar.</p>
+      <div class="welcome-options rise d4">
         <button class="welcome-option" id="btnWelcomeMonotributo" type="button">
+          <span class="shine" aria-hidden="true"></span>
           <span class="welcome-icon" aria-hidden="true">📋</span>
           <strong>Monotributistas</strong>
           <span>Gestioná VEPs y notificaciones de tus clientes monotributistas.</span>
         </button>
         <button class="welcome-option autonomos" id="btnWelcomeAutonomos" type="button">
+          <span class="shine" aria-hidden="true"></span>
           <span class="welcome-icon" aria-hidden="true">👤</span>
           <strong>Autónomos</strong>
           <span>Accedé a la gestión de autónomos y sus obligaciones mensuales.</span>
         </button>
       </div>
     </div>
-    <footer class="welcome-credits">
-      <p>Desarrollado por <strong>Santiago Agramunt</strong><span id="contactoEstudio"></span></p>
-      <span class="thanks">Gracias por utilizar NotArca</span>
-    </footer>
+    <a class="scroll-hint rise d5" href="#comoFunciona">Cómo funciona
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+    </a>
   </section>
+
+  <section id="comoFunciona" class="info-section alt">
+    <div class="info-inner">
+      <div class="reveal">
+        <div class="info-kicker">El flujo completo</div>
+        <h2>Cuatro pasos, un solo panel</h2>
+        <p class="info-lead">Lo que hoy hacés cliente por cliente, NotArca lo ejecuta en secuencia y deja registro de cada paso.</p>
+      </div>
+      <div class="steps">
+        <div class="step reveal"><div class="num">1</div><div class="flowline"></div>
+          <h3>Cargás tus clientes</h3><p>Importás el Excel con nombre, CUIT, teléfono y método de pago. La app marca los que no se pueden procesar.</p></div>
+        <div class="step reveal s2"><div class="num">2</div><div class="flowline"></div>
+          <h3>Descarga desde ARCA</h3><p>Ingresa con clave fiscal, genera el VEP de cada cliente y guarda el PDF. Detecta clientes ya al día y cambios de clave.</p></div>
+        <div class="step reveal s3"><div class="num">3</div><div class="flowline"></div>
+          <h3>Envío por WhatsApp</h3><p>Manda cada PDF al teléfono del cliente desde WhatsApp Web, sin que tengas que adjuntar nada a mano.</p></div>
+        <div class="step reveal"><div class="num">4</div><div class="flowline"></div>
+          <h3>Auditoría y resumen</h3><p>Compara descargados contra enviados, avisa los pendientes y guarda el historial de cada cliente.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="info-section">
+    <div class="info-inner live-grid">
+      <div class="reveal">
+        <div class="info-kicker green">Mirá lo que pasa</div>
+        <h2>Seguimiento en vivo de cada corrida</h2>
+        <p class="info-lead" style="margin-bottom:22px">La consola muestra cada cliente a medida que se procesa y, al terminar, el resumen separa los VEPs descargados, los que ya estaban pagos y los que necesitan revisión.</p>
+        <ul class="live-list">
+          <li>Descargados, ya al día y errores por separado</li>
+          <li>Aviso de VEPs descargados pero no enviados</li>
+          <li>Historial con fecha de descarga y envío por CUIT</li>
+        </ul>
+      </div>
+      <div class="reveal s2" aria-hidden="true">
+        <div class="demo-box">
+          <div class="demo-bar">Consola · vista de ejemplo</div>
+          <div class="demo-console">
+            <div class="demo-line l1">[1/3] Iniciando sesión en ARCA…</div>
+            <div class="demo-line l2">[1/3] Procesando cliente 20-XXXXXXXX-X</div>
+            <div class="demo-line l3">✓ VEP descargado correctamente</div>
+            <div class="demo-line l4">[2/3] Abriendo WhatsApp Web…</div>
+            <div class="demo-line l5">✓ enviado a Cliente de ejemplo</div>
+            <div class="demo-line l6">✓ Tarea terminada <span class="caret"></span></div>
+          </div>
+        </div>
+        <div class="demo-box demo-stats">
+          <div class="demo-stats-head">Auditoría de VEPs <small>Vista de ejemplo</small></div>
+          <div class="demo-nums">
+            <div class="demo-num"><span>Descargados</span><b class="count c-desc"></b></div>
+            <div class="demo-num"><span>Enviados</span><b class="count c-env"></b></div>
+            <div class="demo-num warn"><span>Pendientes <i class="ping"></i></span><b class="count c-pen"></b></div>
+          </div>
+          <div class="demo-progress"><i></i></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="info-section alt">
+    <div class="info-inner">
+      <div class="reveal">
+        <div class="info-kicker">Qué incluye</div>
+        <h2 style="margin-bottom:40px">Pensado para el trabajo diario del estudio</h2>
+      </div>
+      <div class="feat-grid">
+        <div class="feat reveal"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16"></path></svg>
+          <h3>Descarga automática</h3><p>Monotributo y Autónomos (CCMA), con selección de clientes o toda la lista.</p></div>
+        <div class="feat reveal s2"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 01-11.8 7L4 20l1.1-4.6A8 8 0 1121 12z"></path></svg>
+          <h3>Envío por WhatsApp</h3><p>Detecta clientes sin teléfono o sin PDF antes de enviar.</p></div>
+        <div class="feat reveal s3"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"></path></svg>
+          <h3>Auditoría</h3><p>Contrasta lo descargado con lo enviado y señala lo que falta.</p></div>
+        <div class="feat reveal"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+          <h3>Historial por cliente</h3><p>Cada CUIT guarda cuándo se descargó y cuándo se envió su VEP.</p></div>
+        <div class="feat reveal s2"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#f87171" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"></path></svg>
+          <h3>Alertas claras</h3><p>Clave equivocada, cambio de clave y método de pago no encontrado, cada uno por separado.</p></div>
+        <div class="feat reveal s3"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"></rect><path d="M8 21h8M12 17v4"></path></svg>
+          <h3>App de escritorio</h3><p>Instalador para Windows, sin necesidad de instalar Node.js ni usar la terminal.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="welcome-credits">
+    <p>Desarrollado por <strong>Santiago Agramunt</strong><span id="contactoEstudio"></span></p>
+    <span class="thanks">Gracias por utilizar NotArca</span>
+  </footer>
+  </div>
 
   <!-- Notificación de pendientes -->
   <div id="notificationBanner" class="notification-banner">
