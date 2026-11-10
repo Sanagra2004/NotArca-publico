@@ -6,6 +6,7 @@ const path = require('path');
 const { chromium } = require('playwright');
 const { URL_ARCA, CARPETA_VEPS, ARCHIVO_ERRORES } = require('./config');
 const { normalizarMetodoPago } = require('./excel');
+const { esClaveEquivocada } = require('./arcaLogin');
 const { crearMensajeDeuda } = require('./deuda');
 const { iniciarSesionDescarga, registrarDescargaExitosa, cerrarSesionDescarga } = require('./audit');
 const { buscarObligacionesDelPeriodo } = require('./arcaObligaciones');
@@ -111,7 +112,7 @@ async function procesarCliente(page, cliente, headlessContext, log = console.log
         log(`  [1/7] ⚠ AFIP pide cambio de clave.`);
         return CAMBIO_CLAVE;
       }
-      if (/clave|contraseña|incorrect/i.test(errorMsg)) {
+      if (esClaveEquivocada(errorMsg)) {
         log(`  [1/7] ❌ Contraseña equivocada.`);
         return CLAVE_EQUIVOCADA;
       }
