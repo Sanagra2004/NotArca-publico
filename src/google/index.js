@@ -37,16 +37,7 @@ const AVISO_VARIAS = 'Hay más de una planilla de NotArca; se usa la más recien
  * @property {() => boolean} estaConectado
  */
 
-function esErrorDeAutenticacion(err) {
-  const estado = err?.code ?? err?.status ?? err?.response?.status;
-  return estado === 401 || estado === 403 || estado === '401' || estado === '403'
-    || /invalid_grant/i.test(String(err?.message ?? ''));
-}
-
-function esNoEncontrado(err) {
-  const estado = err?.code ?? err?.status ?? err?.response?.status;
-  return estado === 404 || estado === '404' || /Requested entity was not found/i.test(String(err?.message ?? ''));
-}
+const { esErrorDeAutenticacion, esNoEncontrado } = require('./reintentos');
 
 // ── Persistencia de IDs en config.json (leer-modificar-escribir, atómico) ──
 function leerConfig(configPath) {
@@ -187,6 +178,7 @@ function crearGoogle({
   const cola = crearColaSubidas({
     repo: { subir: (item) => obtenerRepoDrive().subir(item) },
     archivoPendientes: path.join(dataDir, 'drive_pendientes.json'),
+    carpetaStaging: path.join(dataDir, 'drive_staging'),
     log,
   });
 

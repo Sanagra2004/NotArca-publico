@@ -53,6 +53,12 @@ function crearFakeGoogle() {
     };
   }
 
+  function exigirPadre(padreId) {
+    if (padreId && (!archivos[padreId] || archivos[padreId].trashed)) {
+      throw Object.assign(new Error(`File not found: ${padreId}.`), { code: 404 });
+    }
+  }
+
   function crearArchivo(props) {
     const id = nuevoId('f');
     archivos[id] = { id, name: '', parents: [], appProperties: {}, mimeType: 'application/octet-stream',
@@ -82,10 +88,10 @@ function crearFakeGoogle() {
           .map((a) => ({ id: a.id, name: a.name, createdTime: a.createdTime }));
       }),
       crearCarpeta: envolver('drive.crearCarpeta', async (nombre, padreId, appProperties) =>
-        crearArchivo({ name: nombre, mimeType: MIME_CARPETA, parents: padreId ? [padreId] : [],
+        exigirPadre(padreId) || crearArchivo({ name: nombre, mimeType: MIME_CARPETA, parents: padreId ? [padreId] : [],
           appProperties: { ...(appProperties || {}) } }).id),
       subirPdf: envolver('drive.subirPdf', async ({ nombre, padreId, rutaLocal }) =>
-        crearArchivo({ name: nombre, mimeType: 'application/pdf', parents: padreId ? [padreId] : [], rutaLocal }).id),
+        exigirPadre(padreId) || crearArchivo({ name: nombre, mimeType: 'application/pdf', parents: padreId ? [padreId] : [], rutaLocal }).id),
       reemplazarPdf: envolver('drive.reemplazarPdf', async (fileId, rutaLocal) => {
         if (!archivos[fileId]) throw new Error(`File not found: ${fileId}`);
         archivos[fileId].rutaLocal = rutaLocal;

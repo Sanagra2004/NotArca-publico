@@ -2,16 +2,14 @@
 // archivos existentes y una cola en segundo plano que guarda en disco lo que
 // no pudo subir. No lee config: recibe todo por parámetro.
 const fs = require('fs');
+const path = require('path');
 const { carpetaPeriodo, carpetaTipo, nombreArchivo } = require('./rutasDrive');
+const { conReintentos, dormir, esNoEncontrado } = require('./reintentos');
 
-const ESPERAS_MS = [1000, 2000, 4000];
-
-function dormir(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function crearRepoDrive({ api, rootFolderId, guardarRootId }) {
+function crearRepoDrive({ api, rootFolderId: rootGuardado, guardarRootId }) {
   const { drive } = api;
+  let rootFolderId = rootGuardado || null;
+  let rootVerificado = !rootFolderId; // un ID guardado puede haber dejado de existir
   const cache = new Map(); // ruta -> Promise<id>
 
   function memo(clave, crear) {
@@ -41,11 +39,25 @@ function crearRepoDrive({ api, rootFolderId, guardarRootId }) {
     return drive.crearCarpeta(nombre, padreId);
   }
 
+  // Si el rootFolderId guardado da 404, se busca/crea la raíz una sola vez.
+  async function carpetaMes(periodo) {
+    const root = await memo('', obtenerRoot);
+    try {
+      return await buscarOCrear(periodo, root);
+    } catch (err) {
+      if (rootVerificado || !esNoEncontrado(err) || root !== rootFolderId) throw err;
+      rootVerificado = true;
+      rootFolderId = null;
+      cache.delete('');
+      const nuevo = await memo('', obtenerRoot);
+      return buscarOCrear(periodo, nuevo);
+    }
+  }
+
   async function carpetaDestino(item) {
     const periodo = carpetaPeriodo(item.periodo);
     const tipo = carpetaTipo(item.tipo);
-    const root = await memo('', obtenerRoot);
-    const mes = await memo(periodo, () => buscarOCrear(periodo, root));
+    const mes = await memo(periodo, () => carpetaMes(periodo));
     return memo(`${periodo}/${tipo}`, () => buscarOCrear(tipo, mes));
   }
 
@@ -63,17 +75,23 @@ function crearRepoDrive({ api, rootFolderId, guardarRootId }) {
   return { subir };
 }
 
-function esErrorDeAutenticacion(err) {
-  const estado = err?.code ?? err?.status ?? err?.response?.status;
-  return estado === 401 || estado === 403 || estado === '401' || estado === '403'
-    || /invalid_grant/i.test(String(err?.message ?? ''));
-}
-
 function claveItem(item) {
   return `${item.tipo}|${item.periodo}|${item.generadoEn || ''}|${item.rutaLocal}`;
 }
 
-function crearColaSubidas({ repo, archivoPendientes, log = () => {}, esperar = dormir }) {
+// Nombre estable de la copia en staging: <tipo>-<AAAA-MM>-<cuit>[-gen-<AAAA-MM>].pdf
+function nombreStaging(item) {
+  const cuit = String(item.cuit ?? '').replace(/\D/g, '');
+  const gen = item.generadoEn ? `-gen-${carpetaPeriodo(item.generadoEn)}` : '';
+  return `${item.tipo}-${carpetaPeriodo(item.periodo)}-${cuit}${gen}.pdf`;
+}
+
+/**
+ * Cola de subidas. Si se da `carpetaStaging`, al encolar se copia el PDF a un
+ * archivo estable de esa carpeta: la corrida siguiente regenera el VEP en la
+ * misma ruta y un pendiente no debe subir el PDF de otro mes.
+ */
+function crearColaSubidas({ repo, archivoPendientes, carpetaStaging = null, log = () => {}, esperar = dormir }) {
   const oyentes = [];
   let subidos = 0;
   let errores = 0;
@@ -124,18 +142,39 @@ function crearColaSubidas({ repo, archivoPendientes, log = () => {}, esperar = d
 
   // Hasta 4 intentos; los errores de autenticación no se reintentan.
   async function subirConReintentos(item) {
-    let ultimo;
-    for (let intento = 0; intento <= ESPERAS_MS.length; intento++) {
-      try {
-        await repo.subir(item);
-        return null;
-      } catch (err) {
-        ultimo = err;
-        if (esErrorDeAutenticacion(err) || intento === ESPERAS_MS.length) break;
-        await esperar(ESPERAS_MS[intento]);
-      }
+    try {
+      await conReintentos(() => repo.subir(item), { esperar });
+      return null;
+    } catch (err) {
+      return err;
     }
-    return ultimo;
+  }
+
+  function esDeStaging(ruta) {
+    return !!carpetaStaging && path.dirname(path.resolve(ruta)) === path.resolve(carpetaStaging);
+  }
+
+  function borrarStaging(item) {
+    if (!esDeStaging(item.rutaLocal)) return;
+    try { fs.unlinkSync(item.rutaLocal); } catch (err) {
+      if (err.code !== 'ENOENT') log(`No se pudo borrar la copia temporal ${item.rutaLocal}: ${err.message}`);
+    }
+  }
+
+  // Copia el PDF a staging; si falla, se sigue con la ruta original.
+  function aStaging(item) {
+    if (!carpetaStaging) return item;
+    try {
+      fs.mkdirSync(carpetaStaging, { recursive: true });
+      const destino = path.join(carpetaStaging, nombreStaging(item));
+      fs.copyFileSync(item.rutaLocal, destino);
+      return { ...item, rutaLocal: destino };
+    } catch (err) {
+      if (err.code !== 'ENOENT' || fs.existsSync(item.rutaLocal)) {
+        log(`No se pudo hacer la copia temporal de ${item.rutaLocal} (${err.message}); se usa el original.`);
+      }
+      return item;
+    }
   }
 
   async function procesar(item) {
@@ -149,12 +188,14 @@ function crearColaSubidas({ repo, archivoPendientes, log = () => {}, esperar = d
       agregarPendiente(item);
       errores++;
     } else {
+      borrarStaging(item);
       subidos++;
     }
     avisar();
   }
 
-  function encolar(item) {
+  function encolar(itemOriginal) {
+    const item = aStaging(itemOriginal);
     enCurso++;
     cadena = cadena
       .then(() => procesar(item))
@@ -177,6 +218,7 @@ function crearColaSubidas({ repo, archivoPendientes, log = () => {}, esperar = d
         if (!fs.existsSync(item.rutaLocal)) {
           log(`Archivo local inexistente, se descarta: ${item.rutaLocal}`);
           sacar();
+          borrarStaging(item);
           continue;
         }
         const err = await subirConReintentos(item);
@@ -184,6 +226,7 @@ function crearColaSubidas({ repo, archivoPendientes, log = () => {}, esperar = d
           log(`Pendiente sigue sin subirse: ${item.rutaLocal} - ${err.message}`);
         } else {
           sacar();
+          borrarStaging(item);
           subidos++;
           subidosAhora++;
         }
@@ -203,4 +246,4 @@ function crearColaSubidas({ repo, archivoPendientes, log = () => {}, esperar = d
   return { encolar, terminar, reintentarPendientes, estado, onCambio };
 }
 
-module.exports = { crearRepoDrive, crearColaSubidas };
+module.exports = { crearRepoDrive, crearColaSubidas, nombreStaging };

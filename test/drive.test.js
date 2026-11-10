@@ -152,3 +152,90 @@ test('terminar resuelve de inmediato si está ocioso', async () => {
   const { cola } = entorno();
   await cola.terminar();
 });
+
+test('pendiente usa una copia estable: reintento sube el PDF original aunque se regenere', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'notarca-staging-'));
+  const staging = path.join(dir, 'drive_staging');
+  const pend = path.join(dir, 'drive_pendientes.json');
+  const subidos = [];
+  let fallar = true;
+  const repo = {
+    async subir(item) {
+      if (fallar) throw Object.assign(new Error('caído'), { code: 503 });
+      subidos.push({ ruta: item.rutaLocal, contenido: fs.readFileSync(item.rutaLocal, 'utf8') });
+    },
+  };
+  const cola = crearColaSubidas({ repo, archivoPendientes: pend, carpetaStaging: staging, esperar: async () => {} });
+  const original = path.join(dir, 'VEP_20111111112.pdf');
+  fs.writeFileSync(original, 'VEP OCTUBRE');
+  cola.encolar({ rutaLocal: original, cuit: '20-11111111-2', nombre: 'Juan', tipo: 'monotributo', periodo: '10/2026' });
+  await cola.terminar();
+  const p = leerJson(pend);
+  assert.equal(p.length, 1);
+  const esperado = path.join(staging, 'monotributo-2026-10-20111111112.pdf');
+  assert.equal(p[0].rutaLocal, esperado);
+  // La corrida siguiente archiva y regenera el PDF en la misma ruta.
+  fs.writeFileSync(original, 'VEP NOVIEMBRE');
+  fallar = false;
+  const r = await cola.reintentarPendientes();
+  assert.deepEqual(r, { subidos: 1, pendientes: 0 });
+  assert.deepEqual(subidos, [{ ruta: esperado, contenido: 'VEP OCTUBRE' }]);
+  assert.equal(fs.existsSync(esperado), false);
+});
+
+test('staging: nombre con generadoEn y borrado tras subida directa', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'notarca-staging-'));
+  const staging = path.join(dir, 'drive_staging');
+  const vistos = [];
+  const repo = { async subir(item) { vistos.push(item.rutaLocal); assert.ok(fs.existsSync(item.rutaLocal)); } };
+  const cola = crearColaSubidas({ repo, archivoPendientes: path.join(dir, 'p.json'), carpetaStaging: staging, esperar: async () => {} });
+  const original = path.join(dir, 'AUTONOMO_20111111112.pdf');
+  fs.writeFileSync(original, 'x');
+  cola.encolar({ rutaLocal: original, cuit: '20111111112', nombre: 'J', tipo: 'autonomos', periodo: '09/2026', generadoEn: '11/2026' });
+  await cola.terminar();
+  assert.deepEqual(vistos, [path.join(staging, 'autonomos-2026-09-20111111112-gen-2026-11.pdf')]);
+  assert.deepEqual(fs.readdirSync(staging), []);
+  assert.ok(fs.existsSync(original));
+});
+
+test('staging: si la copia falla usa la ruta original', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'notarca-staging-'));
+  const bloqueo = path.join(dir, 'archivo-no-carpeta');
+  fs.writeFileSync(bloqueo, '');
+  const vistos = [];
+  const logs = [];
+  const repo = { async subir(item) { vistos.push(item.rutaLocal); } };
+  const cola = crearColaSubidas({ repo, archivoPendientes: path.join(dir, 'p.json'), carpetaStaging: path.join(bloqueo, 'sub'), log: (m) => logs.push(m), esperar: async () => {} });
+  const original = path.join(dir, 'VEP_1.pdf');
+  fs.writeFileSync(original, 'x');
+  cola.encolar({ rutaLocal: original, cuit: '1', nombre: 'J', tipo: 'monotributo', periodo: '10/2026' });
+  await cola.terminar();
+  assert.deepEqual(vistos, [original]);
+  assert.ok(fs.existsSync(original));
+  assert.ok(logs.some((l) => /copia/i.test(l)));
+});
+
+test('rootFolderId guardado que ya no existe (404) -> busca/crea la raíz una vez y la guarda', async () => {
+  const g = crearFakeGoogle();
+  const guardados = [];
+  const repo = crearRepoDrive({ api: g, rootFolderId: 'borrada', guardarRootId: (id) => guardados.push(id) });
+  const { item } = entorno();
+  await repo.subir(item());
+  const raiz = carpetas(g).find((c) => c.name === 'NotArca');
+  assert.ok(raiz);
+  assert.deepEqual(guardados, [raiz.id]);
+  assert.equal(Object.values(g.archivos).filter((a) => a.mimeType === 'application/pdf').length, 1);
+  await repo.subir(item({ cuit: '20222222223' }));
+  assert.deepEqual(guardados, [raiz.id]);
+});
+
+test('rootFolderId guardado inexistente: usa la raíz existente con appProperties', async () => {
+  const g = crearFakeGoogle();
+  const existente = await g.drive.crearCarpeta('NotArca', null, { notarca: 'root' });
+  const guardados = [];
+  const repo = crearRepoDrive({ api: g, rootFolderId: 'borrada', guardarRootId: (id) => guardados.push(id) });
+  const { item } = entorno();
+  await repo.subir(item());
+  assert.deepEqual(guardados, [existente]);
+  assert.equal(carpetas(g).filter((c) => c.name === 'NotArca').length, 1);
+});
