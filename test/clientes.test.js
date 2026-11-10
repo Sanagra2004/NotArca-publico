@@ -167,3 +167,76 @@ test('obtenerRepo null al volcar -> pendientes; noEncontrados se descartan', asy
   await f.volcar();
   assert.deepEqual(rj('sheets_pendientes.json'), []);
 });
+
+test('volcar concurrentes: sin pérdida ni envíos duplicados', async () => {
+  const dir = tmp(); dirActual = dir;
+  let n = 0;
+  const exitosos = [];
+  const repo = repoOk({ escribirEstados: async (t, c) => {
+    n++;
+    await new Promise((r) => setTimeout(r, 20));
+    if (n === 1) throw new Error('down');
+    exitosos.push(c.map((x) => x.cuit));
+    return { noEncontrados: [] };
+  } });
+  const f = armar(dir, { repo });
+  await f.leer('monotributo');
+  f.marcarResultado('monotributo', { CUIT: '20111111111', 'Clave Fiscal': 'k' }, 'ok');
+  const p1 = f.volcar();
+  f.marcarResultado('monotributo', { CUIT: '20222222222', 'Clave Fiscal': 'k' }, 'ok');
+  const p2 = f.volcar();
+  await Promise.all([p1, p2]);
+  assert.deepEqual(exitosos, [['20111111111', '20222222222']]);
+  assert.deepEqual(rj('sheets_pendientes.json'), []);
+});
+
+test('tipos mixtos: monotributo ok, autonomos falla -> pendientes solo autonomos', async () => {
+  const dir = tmp(); dirActual = dir;
+  const repo = repoOk({ escribirEstados: async (t) => {
+    if (t === 'autonomos') throw new Error('down');
+    return { noEncontrados: [] };
+  } });
+  const f = armar(dir, { repo });
+  await f.leer('monotributo'); await f.leer('autonomos');
+  f.marcarResultado('monotributo', { CUIT: '20111111111', 'Clave Fiscal': 'k' }, 'ok');
+  f.marcarResultado('autonomos', { CUIT: '20222222222', 'Clave Fiscal': 'k' }, 'ok');
+  await f.volcar();
+  const p = rj('sheets_pendientes.json');
+  assert.equal(p.length, 1);
+  assert.equal(p[0].tipo, 'autonomos');
+  assert.equal(p[0].cambio.cuit, '20222222222');
+});
+
+test('falla al escribir pendientes -> vuelve al buffer y se reintenta', async () => {
+  const dir = tmp(); dirActual = dir;
+  let falla = true;
+  const enviados = [];
+  const repo = repoOk({ escribirEstados: async (t, c) => {
+    if (falla) throw new Error('down');
+    enviados.push(c.map((x) => x.cuit)); return { noEncontrados: [] };
+  } });
+  const f = armar(dir, { repo });
+  await f.leer('monotributo');
+  f.marcarResultado('monotributo', { CUIT: '20111111111', 'Clave Fiscal': 'k' }, 'ok');
+  fs.mkdirSync(path.join(dir, 'sheets_pendientes.json.tmp')); // fuerza el fallo de escritura
+  await f.volcar();
+  fs.rmdirSync(path.join(dir, 'sheets_pendientes.json.tmp'));
+  falla = false;
+  await f.volcar();
+  assert.deepEqual(enviados, [['20111111111']]);
+});
+
+test('leer que falla no deja origen excel viejo', async () => {
+  const dir = tmp(); dirActual = dir;
+  let conectado = false;
+  const f = crearFuenteClientes({
+    dataDir: dir, conectado: () => conectado, leerExcel: async () => CL,
+    obtenerRepo: async () => { throw new Error('x'); },
+  });
+  await f.leer('monotributo'); // origen excel
+  conectado = true;
+  await assert.rejects(f.leer('monotributo'), /no hay copia local/);
+  f.marcarResultado('monotributo', CL[0], 'ok');
+  await f.volcar();
+  assert.equal(rj('sheets_pendientes.json').length, 1);
+});

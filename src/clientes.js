@@ -62,6 +62,7 @@ function crearFuenteClientes({ dataDir, conectado, obtenerRepo, leerExcel, ahora
       return { clientes, origen: 'sheets', aviso: null };
     } catch (e) {
       log(`No se pudo leer Google Sheets: ${e.message}`);
+      origenes[tipo] = 'cache'; // nunca dejar un 'excel' viejo: las marcas no deben perderse
       const c = leerCache(tipo);
       const d = c && new Date(c.leidoEn);
       if (!c || isNaN(d)) throw new Error(ERR_SIN_COPIA);
@@ -97,7 +98,8 @@ function crearFuenteClientes({ dataDir, conectado, obtenerRepo, leerExcel, ahora
     return Array.isArray(p) ? p.filter((x) => x && x.tipo && x.cambio) : [];
   }
 
-  async function volcar() {
+  async function volcarInterno() {
+    let quedan = [];
     try {
       const mapa = new Map(); // tipo|cuit -> item (en memoria gana)
       for (const it of [...leerPendientes(), ...buffer]) {
@@ -116,7 +118,6 @@ function crearFuenteClientes({ dataDir, conectado, obtenerRepo, leerExcel, ahora
         try { repo = await obtenerRepo(); } catch (e) { errRepo = e; }
       }
 
-      const quedan = [];
       for (const [tipo, lista] of Object.entries(porTipo)) {
         try {
           if (!repo) throw errRepo || new Error('No se encontró la planilla de clientes en Google');
@@ -134,7 +135,18 @@ function crearFuenteClientes({ dataDir, conectado, obtenerRepo, leerExcel, ahora
       }
     } catch (e) {
       log(`Error al volcar Estado clave: ${e.message}`);
+      // No se pudo persistir: lo no enviado vuelve al buffer para el proximo volcar.
+      const nuevos = new Set(buffer.map((x) => `${x.tipo}|${x.cambio.cuit}`));
+      buffer = [...quedan.filter((x) => !nuevos.has(`${x.tipo}|${x.cambio.cuit}`)), ...buffer];
     }
+  }
+
+  // Serializa las llamadas: nunca hay dos volcados en simultaneo.
+  let volcando = Promise.resolve();
+  function volcar() {
+    const p = volcando.then(volcarInterno);
+    volcando = p.catch(() => {});
+    return p;
   }
 
   return { leer, marcarResultado, volcar };
