@@ -18,6 +18,7 @@
              display: flex; align-items: center; gap: 16px; box-shadow: 0 3px 14px rgba(20,33,61,.16); }
     header.hidden, main.hidden { display: none; }
     .tipo-panel.hidden { display: none; }
+    #googleCard .hidden { display: none; }
     header h1 { margin: 0; font-size: 21px; font-weight: 700; }
     header .badge { background: #dbeafe; color: #1d4ed8; font-size: 11px;
                     font-weight: 700; padding: 3px 8px; border-radius: 999px; }
@@ -505,9 +506,24 @@
       <p>Descargá VEPs de ARCA, controlá el estado de tus clientes y enviá la documentación por WhatsApp desde un solo lugar.</p>
     </section>
 
+    <section class="card" id="googleCard">
+      <div class="section-kicker">Google Sheets y Drive</div>
+      <h2>Google</h2>
+      <p id="googleEstado">Consultando estado…</p>
+      <p id="googleDrive" class="hidden" style="font-size:12px;color:var(--muted)"></p>
+      <div class="actions">
+        <button class="btn-primary hidden" id="btnGoogleConectar">Conectar con Google</button>
+        <button class="btn-green hidden" id="btnGoogleMigrar">Migrar mi Excel a Google Sheets</button>
+        <button class="btn-yellow hidden" id="btnGoogleReintentar">Reintentar subidas</button>
+        <button class="btn-ghost hidden" id="btnGoogleDesconectar">Desconectar</button>
+      </div>
+      <div class="status" id="googleMsg"></div>
+    </section>
+
     <section class="card">
       <div class="section-kicker">Base de clientes</div>
-      <h2>1) Clientes (clientes_actualizado.xlsx)</h2>
+      <h2>1) Clientes</h2>
+      <div id="clientesOrigen" style="font-size:12px;color:var(--muted);margin-bottom:8px;"></div>
       <p>Verificá los datos y <strong>tildá los clientes</strong> a los que querés mandar el VEP por WhatsApp.</p>
       <div class="actions">
         <button class="btn-ghost" id="btnClientes">Cargar lista de clientes</button>
@@ -611,12 +627,90 @@
       try {
         const r = await fetch(endpoint);
         const j = await r.json();
-        if (j.ok) renderClientesTabla(j.clientes);
+        if (j.ok) { mostrarOrigenClientes(j); renderClientesTabla(j.clientes); }
         else status.textContent = 'Error: ' + j.error;
       } catch (e) {
         status.textContent = 'Error: ' + e.message;
       }
     }
+
+
+    // ── Google (Sheets y Drive) ──────────────────────────────────
+    function mostrarOrigenClientes(j) {
+      const nombres = { sheets: 'Google Sheets', cache: 'Copia local', excel: 'Excel' };
+      const el = $('clientesOrigen');
+      if (!el) return;
+      const o = nombres[j.origen];
+      el.textContent = (o ? 'Origen: ' + o : '') + (j.aviso ? (o ? ' — ' : '') + j.aviso : '');
+    }
+
+    function mostrarContadorDrive(d) {
+      const el = $('googleDrive');
+      if (!el || !d || el.dataset.conectado !== '1') return;
+      el.textContent = `Drive: ${d.subidos}/${d.subidos + d.pendientes} subidos, ${d.pendientes} pendientes`;
+      el.classList.remove('hidden');
+      $('btnGoogleReintentar').classList.toggle('hidden', !(d.pendientes > 0));
+    }
+
+    let googleConectando = false;
+    async function refrescarGoogle() {
+      try {
+        const r = await fetch('/api/google/estado');
+        const g = await r.json();
+        if (!g.ok) throw new Error(g.error || 'Error');
+        const est = $('googleEstado');
+        est.textContent = '';
+        if (g.necesitaReconectar) est.textContent = '🔴 Reconectar Google';
+        else if (g.conectado && g.aviso) est.textContent = '🟡 ' + g.aviso;
+        else if (g.conectado) {
+          est.append('🟢 Conectado');
+          if (g.planillaUrl) {
+            est.append(' – ');
+            const a = document.createElement('a');
+            a.href = g.planillaUrl; a.target = '_blank'; a.rel = 'noopener';
+            a.textContent = 'Abrir planilla';
+            est.append(a);
+          } else est.append(' – todavía no hay planilla');
+        } else est.textContent = '⚪ No conectado (usando Excel local)';
+
+        $('btnGoogleConectar').classList.toggle('hidden', g.conectado && !g.necesitaReconectar);
+        $('btnGoogleConectar').textContent = g.necesitaReconectar ? 'Reconectar Google' : 'Conectar con Google';
+        if (!googleConectando) $('btnGoogleConectar').disabled = false;
+        $('btnGoogleMigrar').classList.toggle('hidden', !(g.conectado && !g.planillaUrl));
+        $('btnGoogleDesconectar').classList.toggle('hidden', !g.conectado);
+        const dr = $('googleDrive');
+        dr.dataset.conectado = g.conectado ? '1' : '0';
+        if (g.conectado) mostrarContadorDrive(g.drive);
+        else { dr.classList.add('hidden'); $('btnGoogleReintentar').classList.add('hidden'); }
+      } catch (e) {
+        $('googleEstado').textContent = 'No se pudo consultar el estado de Google: ' + e.message;
+      }
+    }
+
+    async function accionGoogle(url, btnId, ocupado, confirmar) {
+      if (confirmar && !confirm(confirmar)) return;
+      const btn = $(btnId), msg = $('googleMsg');
+      btn.disabled = true; msg.textContent = ocupado;
+      try {
+        const r = await fetch(url, { method: 'POST' });
+        const j = await r.json().catch(() => ({}));
+        msg.textContent = j.ok ? 'Listo.' : 'Error: ' + (j.error || 'falló la operación');
+      } catch (e) { msg.textContent = 'Error: ' + e.message; }
+      btn.disabled = false;
+      await refrescarGoogle();
+    }
+
+    $('btnGoogleConectar').addEventListener('click', async () => {
+      googleConectando = true;
+      await accionGoogle('/api/google/conectar', 'btnGoogleConectar', 'Esperando que termines en el navegador…');
+      googleConectando = false;
+      $('btnGoogleConectar').disabled = false;
+    });
+    $('btnGoogleMigrar').addEventListener('click', () => accionGoogle('/api/google/migrar', 'btnGoogleMigrar', 'Migrando…',
+      'Migrá desde el equipo que tenga el Excel más actualizado. NotArca no fusiona Excels de distintos equipos.\n\n¿Continuar?'));
+    $('btnGoogleReintentar').addEventListener('click', () => accionGoogle('/api/google/reintentar-subidas', 'btnGoogleReintentar', 'Reintentando subidas…'));
+    $('btnGoogleDesconectar').addEventListener('click', () => accionGoogle('/api/google/desconectar', 'btnGoogleDesconectar', 'Desconectando…',
+      '¿Desconectar Google? NotArca volverá a usar el Excel local.'));
 
     function mostrarPanel(tipo) {
       tipoActual = tipo;
@@ -630,6 +724,7 @@
       $('appMain').classList.remove('hidden');
       $('btnBackHome').classList.add('visible');
       cargarClientesTipo();
+      refrescarGoogle();
     }
 
     $('btnWelcomeMonotributo').addEventListener('click', () => mostrarPanel('monotributista'));
@@ -707,6 +802,8 @@
         const evento = JSON.parse(e.data);
         if (evento.msg) appendLog(evento.msg);
         if (evento.type === 'summary') renderRunSummary(evento.summary);
+        if (evento.type === 'drive') mostrarContadorDrive(evento.estado);
+        if (/Tarea terminada/.test(evento.msg || '')) refrescarGoogle();
       } catch {}
     };
 
@@ -757,7 +854,7 @@
         <table class="clientes-tabla">
           <thead><tr>
             <th><input type="checkbox" id="chkHeader" title="Seleccionar todos"></th>
-            <th>#</th><th>Estado</th><th>Nombre</th><th>CUIT</th><th>Teléfono</th><th>Método</th>
+            <th>#</th><th>Estado</th><th>Nombre</th><th>CUIT</th><th>Teléfono</th><th>Método</th><th>Estado clave</th>
           </tr></thead>
           <tbody>
             ${cs.map((c,i) => {
@@ -777,6 +874,7 @@
                 <td>${c.CUIT || ''}</td>
                 <td>${c['Teléfono'] || ''}</td>
                 <td>${c['Método de Pago'] || ''}</td>
+                <td${c.estadoClave === 'No funciona' ? ' style="color:#fca5a5"' : ''}>${c.estadoClave || ''}</td>
               </tr>`;
             }).join('')}
           </tbody>
@@ -831,6 +929,7 @@
       const r = await fetch(endpoint);
       const j = await r.json();
       if (!j.ok) { status.textContent = 'Error: ' + j.error; return; }
+      mostrarOrigenClientes(j);
       renderClientesTabla(j.clientes);
     });
 
