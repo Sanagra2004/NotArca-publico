@@ -28,9 +28,27 @@ test('sin token -> no conectado; con token -> conectado; desconectar borra', () 
   assert.equal(fs.existsSync(path.join(dir, 'google_token.json')), false);
 });
 
-test('sin google_oauth_client.json -> error con guía', async () => {
-  const a = crearAuth({ dataDir: tmp(), abrirNavegador: () => {} });
-  await assert.rejects(a.conectar(), /GOOGLE_SETUP\.md/);
+test('sin google_oauth_client.json -> error con la ruta absoluta y la guía', async () => {
+  const dir = tmp();
+  const a = crearAuth({ dataDir: dir, abrirNavegador: () => {} });
+  const esperado = `Falta el archivo de credenciales de Google: ${path.resolve(dir, 'google_oauth_client.json')} – ver docs/GOOGLE_SETUP.md`;
+  await assert.rejects(a.conectar(), (e) => e.message === esperado);
+  const relativa = crearAuth({ dataDir: path.relative(process.cwd(), dir), abrirNavegador: () => {} });
+  assert.throws(() => relativa.obtenerCliente(), (e) => e.message === esperado);
+});
+
+test('el token se guarda de forma atómica (.tmp + rename)', (t) => {
+  const dir = tmp(); escribirClienteOAuth(dir);
+  const ruta = path.join(dir, 'google_token.json');
+  fs.writeFileSync(ruta, JSON.stringify({ refresh_token: 'r' }));
+  const renombres = [];
+  const original = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (de, a) => { renombres.push([de, a]); return original(de, a); });
+  const c = crearAuth({ dataDir: dir, abrirNavegador: () => {} }).obtenerCliente();
+  c.emit('tokens', { access_token: 'nuevo' });
+  assert.deepEqual(renombres, [[`${ruta}.tmp`, ruta]]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(ruta, 'utf8')), { refresh_token: 'r', access_token: 'nuevo' });
+  assert.equal(fs.existsSync(`${ruta}.tmp`), false);
 });
 
 test('conectar: abre URL con scope drive.file y loopback', async () => {

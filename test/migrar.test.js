@@ -87,6 +87,10 @@ test('columna extra se conserva y formatos apuntan a columnas correctas', async 
   assert.equal(texto.repeatCell.cell.userEnteredFormat.numberFormat.type, 'TEXT');
   assert.equal(texto.repeatCell.range.startRowIndex, 1);
   assert.ok(rs.some(q => q.repeatCell && q.repeatCell.range.sheetId === 0 && q.repeatCell.range.startColumnIndex === 4));
+  const clave = rs.find(q => q.repeatCell && q.repeatCell.range.sheetId === 0 && q.repeatCell.range.startColumnIndex === 2);
+  assert.ok(clave, 'la columna Clave Fiscal se formatea como texto');
+  assert.equal(clave.repeatCell.cell.userEnteredFormat.numberFormat.type, 'TEXT');
+  assert.equal(clave.repeatCell.range.startRowIndex, 1);
   const oculta = rs.find(q => q.updateDimensionProperties && q.updateDimensionProperties.range.sheetId === 0);
   assert.equal(oculta.updateDimensionProperties.range.startIndex, cab.indexOf('_huella'));
   assert.equal(oculta.updateDimensionProperties.properties.hiddenByUser, true);

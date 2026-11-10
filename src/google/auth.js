@@ -9,13 +9,13 @@ const PAGINA_OK = '<!doctype html><html lang="es"><head><meta charset="utf-8"><t
   '<body style="font-family:sans-serif;text-align:center;margin-top:20vh"><h2>Listo, ya podés volver a NotArca</h2></body></html>';
 
 function crearAuth({ dataDir, abrirNavegador }) {
-  const rutaCliente = path.join(dataDir, 'google_oauth_client.json');
+  const rutaCliente = path.resolve(dataDir, 'google_oauth_client.json');
   const rutaToken = path.join(dataDir, 'google_token.json');
   let cancelarPendiente = null;
 
   function leerCredencialesCliente() {
     if (!fs.existsSync(rutaCliente)) {
-      throw new Error('Falta data/google_oauth_client.json – ver docs/GOOGLE_SETUP.md');
+      throw new Error(`Falta el archivo de credenciales de Google: ${rutaCliente} – ver docs/GOOGLE_SETUP.md`);
     }
     const json = JSON.parse(fs.readFileSync(rutaCliente, 'utf8'));
     const c = json.installed || json.web;
@@ -30,7 +30,9 @@ function crearAuth({ dataDir, abrirNavegador }) {
   function guardarToken(tokens) {
     const merged = { ...(leerToken() || {}), ...tokens };
     fs.mkdirSync(dataDir, { recursive: true });
-    fs.writeFileSync(rutaToken, JSON.stringify(merged, null, 2));
+    const tmp = `${rutaToken}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(merged, null, 2));
+    fs.renameSync(tmp, rutaToken);
   }
 
   function estaConectado() {

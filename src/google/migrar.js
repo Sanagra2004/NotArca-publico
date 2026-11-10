@@ -56,7 +56,7 @@ function requestsDeFormato(sheetId, encabezado) {
   const col = mapearEncabezados(encabezado).idx;
   const rango = (c, extra = {}) => ({ sheetId, startColumnIndex: c, endColumnIndex: c + 1, ...extra });
   const out = [];
-  for (const campo of ['CUIT', 'Teléfono']) {
+  for (const campo of ['CUIT', 'Clave Fiscal', 'Teléfono']) {
     if (!(campo in col)) continue;
     out.push({ repeatCell: {
       range: rango(col[campo], { startRowIndex: 1 }),
