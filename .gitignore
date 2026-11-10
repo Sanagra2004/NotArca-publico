@@ -14,3 +14,9 @@ DEBEN/
 ~$*.xlsx
 data/
 config.json
+
+google_token.json
+google_oauth_client.json
+clientes_cache.json
+drive_pendientes.json
+sheets_pendientes.json
