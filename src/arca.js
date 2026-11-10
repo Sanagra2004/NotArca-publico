@@ -19,6 +19,27 @@ const CAMBIO_CLAVE = Symbol('CAMBIO_CLAVE');
 const CLAVE_EQUIVOCADA = Symbol('CLAVE_EQUIVOCADA');
 const METODO_NO_ENCONTRADO = Symbol('METODO_NO_ENCONTRADO');
 
+// Clasifica el valor devuelto por procesarCliente en una etiqueta de resultado.
+function clasificarResultado(ruta) {
+  if (ruta === YA_PAGO) return 'yaPago';
+  if (ruta === CAMBIO_CLAVE) return 'cambioClave';
+  if (ruta === CLAVE_EQUIVOCADA) return 'claveEquivocada';
+  if (ruta === METODO_NO_ENCONTRADO) return 'metodoNoEncontrado';
+  if (ruta && ruta.tipo === 'error') return 'error';
+  if (ruta && typeof ruta === 'string') return 'ok';
+  return 'error';
+}
+
+// Avisa al hook onResultado (si hay); un fallo del hook se loguea y no corta la corrida.
+async function notificarResultado(hooks, datos, log = console.log) {
+  if (!hooks || typeof hooks.onResultado !== 'function') return;
+  try {
+    await hooks.onResultado(datos);
+  } catch (e) {
+    log(`  ⚠ Error en hook: ${e.message}`);
+  }
+}
+
 function registrarError(cuit, mensaje, log = console.log) {
   fs.appendFileSync(ARCHIVO_ERRORES, `[CUIT: ${cuit}] ${mensaje}\n`, 'utf-8');
   log(`  X Error ${cuit}: ${mensaje}`);
@@ -318,7 +339,7 @@ async function procesarCliente(page, cliente, headlessContext, log = console.log
   }
 }
 
-async function automatizarVeps(clientes, log = console.log) {
+async function automatizarVeps(clientes, log = console.log, hooks = {}) {
   const resultados = { ok: [], error: [], saltados: [], yaPago: [], cambioClave: [], claveEquivocada: [], metodoNoEncontrado: [], pdfs: {}, detalle: {} };
 
   // Archivar PDFs del periodo anterior (asi no se mezclan meses)
@@ -365,32 +386,35 @@ async function automatizarVeps(clientes, log = console.log) {
         registrarError(cuit, `Excepcion no atrapada: ${eCliente.message}`, log);
         resultados.error.push(cuit);
         resultados.detalle[cuit] = { nombre, motivo: `Crash: ${eCliente.message.slice(0, 100)}` };
+        await notificarResultado(hooks, { cliente, resultado: 'error' }, log);
         await sleep(2000);
         continue;
       }
-      if (ruta === YA_PAGO) {
+      const resultado = clasificarResultado(ruta);
+      if (resultado === 'yaPago') {
         resultados.yaPago.push(cuit);
         resultados.detalle[cuit] = { nombre, motivo: 'Ya al día (no tiene obligaciones del mes)' };
-      } else if (ruta === CAMBIO_CLAVE) {
+      } else if (resultado === 'cambioClave') {
         resultados.cambioClave.push(cuit);
         resultados.detalle[cuit] = { nombre, motivo: '⚠ AFIP pide cambiar la clave fiscal - actualizar en Excel' };
-      } else if (ruta === CLAVE_EQUIVOCADA) {
+      } else if (resultado === 'claveEquivocada') {
         resultados.claveEquivocada.push(cuit);
         resultados.detalle[cuit] = { nombre, motivo: '❌ Contraseña equivocada - actualizar en Excel' };
-      } else if (ruta === METODO_NO_ENCONTRADO) {
+      } else if (resultado === 'metodoNoEncontrado') {
         resultados.metodoNoEncontrado.push(cuit);
         resultados.detalle[cuit] = { nombre, motivo: 'No se encontró el botón del método de pago en la página' };
-      } else if (ruta && ruta.tipo === 'error') {
-        resultados.error.push(cuit);
-        resultados.detalle[cuit] = { nombre, motivo: ruta.mensaje };
-      } else if (ruta) {
+      } else if (resultado === 'ok') {
         resultados.ok.push(cuit);
         resultados.pdfs[cuit] = ruta;
         registrarDescargaExitosa(sesionId, cuit, ruta);
+      } else if (ruta && ruta.tipo === 'error') {
+        resultados.error.push(cuit);
+        resultados.detalle[cuit] = { nombre, motivo: ruta.mensaje };
       } else {
         resultados.error.push(cuit);
         resultados.detalle[cuit] = { nombre, motivo: 'Error genérico (ver logs/errores.txt para detalle)' };
       }
+      await notificarResultado(hooks, { cliente, resultado, ruta: resultado === 'ok' ? ruta : undefined }, log);
       await sleep(2000);
     }
   } finally {
@@ -478,4 +502,7 @@ function imprimirResumenCategorizado(r, log) {
   log(`\n${sep}\n`);
 }
 
-module.exports = { automatizarVeps, procesarCliente, limpiarCuit };
+module.exports = {
+  automatizarVeps, procesarCliente, limpiarCuit, clasificarResultado, notificarResultado,
+  _simbolos: { YA_PAGO, CAMBIO_CLAVE, CLAVE_EQUIVOCADA, METODO_NO_ENCONTRADO },
+};

@@ -7,6 +7,7 @@ const { chromium } = require('playwright');
 const { URL_ARCA, CARPETA_AUTONOMOS, ARCHIVO_ERRORES } = require('./config');
 const { normalizarMetodoPago } = require('./excel');
 const { crearMensajeDeuda } = require('./deuda');
+const { notificarResultado } = require('./arca');
 const { iniciarSesionDescarga, registrarDescargaExitosa, cerrarSesionDescarga } = require('./audit');
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -315,7 +316,17 @@ async function procesarAutonomo(page, cliente, headlessContext, log = console.lo
   }
 }
 
-async function automatizarAutonomos(clientes, log = console.log) {
+// Clasifica el valor devuelto por procesarAutonomo en una etiqueta de resultado.
+function clasificarResultado(ruta) {
+  if (ruta === YA_PAGO) return 'yaPago';
+  if (ruta === CAMBIO_CLAVE) return 'cambioClave';
+  if (ruta === CLAVE_EQUIVOCADA) return 'claveEquivocada';
+  if (ruta && ruta.tipo === 'error') return 'error';
+  if (ruta && typeof ruta === 'string') return 'ok';
+  return 'error';
+}
+
+async function automatizarAutonomos(clientes, log = console.log, hooks = {}) {
   const resultados = { ok: [], error: [], saltados: [], yaPago: [], cambioClave: [], claveEquivocada: [], pdfs: {}, detalle: {} };
 
   archivarPDFsViejos(log);
@@ -360,26 +371,32 @@ async function automatizarAutonomos(clientes, log = console.log) {
         registrarError(cuit, `Excepcion no atrapada: ${eCliente.message}`, log);
         resultados.error.push(cuit);
         resultados.detalle[cuit] = { nombre, motivo: `Crash: ${eCliente.message.slice(0, 100)}` };
+        await notificarResultado(hooks, { cliente, resultado: 'error' }, log);
         await sleep(2000);
         continue;
       }
-      if (ruta === YA_PAGO) {
+      const resultado = clasificarResultado(ruta);
+      if (resultado === 'yaPago') {
         resultados.yaPago.push(cuit);
         resultados.detalle[cuit] = { nombre, motivo: 'Ya al día (no tiene obligaciones)' };
-      } else if (ruta === CAMBIO_CLAVE) {
+      } else if (resultado === 'cambioClave') {
         resultados.cambioClave.push(cuit);
         resultados.detalle[cuit] = { nombre, motivo: '⚠ AFIP pide cambiar la clave fiscal - actualizar en Excel' };
-      } else if (ruta === CLAVE_EQUIVOCADA) {
+      } else if (resultado === 'claveEquivocada') {
         resultados.claveEquivocada.push(cuit);
         resultados.detalle[cuit] = { nombre, motivo: '❌ Contraseña equivocada - actualizar en Excel' };
-      } else if (ruta) {
+      } else if (resultado === 'ok') {
         resultados.ok.push(cuit);
         resultados.pdfs[cuit] = ruta;
         registrarDescargaExitosa(sesionId, cuit, ruta);
+      } else if (ruta && ruta.tipo === 'error') {
+        resultados.error.push(cuit);
+        resultados.detalle[cuit] = { nombre, motivo: ruta.mensaje };
       } else {
         resultados.error.push(cuit);
         resultados.detalle[cuit] = { nombre, motivo: 'Error genérico (ver logs/errores.txt para detalle)' };
       }
+      await notificarResultado(hooks, { cliente, resultado, ruta: resultado === 'ok' ? ruta : undefined }, log);
       await sleep(2000);
     }
   } finally {
@@ -457,4 +474,7 @@ function imprimirResumenCategorizado(r, log) {
   log(`\n${sep}\n`);
 }
 
-module.exports = { automatizarAutonomos, procesarAutonomo, limpiarCuit };
+module.exports = {
+  automatizarAutonomos, procesarAutonomo, limpiarCuit, clasificarResultado,
+  _simbolos: { YA_PAGO, CAMBIO_CLAVE, CLAVE_EQUIVOCADA },
+};
