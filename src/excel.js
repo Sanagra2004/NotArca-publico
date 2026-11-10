@@ -26,6 +26,17 @@ function esRojo(color) {
   return r >= 180 && g <= 80 && b <= 80;
 }
 
+// Convierte el valor de una celda de exceljs a texto recortado.
+function valorCelda(cell) {
+  const v = cell.value;
+  if (v && typeof v === 'object') {
+    if ('text' in v) return String(v.text || '').trim();
+    if ('richText' in v) return v.richText.map(t => t.text).join('').trim();
+    if ('result' in v) return String(v.result ?? '').trim();
+  }
+  return String(v ?? '').trim();
+}
+
 async function leerClientes(rutaExcel = EXCEL_PATH) {
   if (!fs.existsSync(rutaExcel)) {
     throw new Error(`No se encontro el archivo Excel en: ${rutaExcel}`);
@@ -47,13 +58,7 @@ async function leerClientes(rutaExcel = EXCEL_PATH) {
     const get = (campo) => {
       if (!(campo in idx)) return '';
       const cell = row.getCell(idx[campo] + 1);
-      const v = cell.value;
-      if (v && typeof v === 'object') {
-        if ('text' in v) return String(v.text || '').trim();
-        if ('richText' in v) return v.richText.map(t => t.text).join('').trim();
-        if ('result' in v) return String(v.result ?? '').trim();
-      }
-      return String(v ?? '').trim();
+      return valorCelda(cell);
     };
     const valores = {};
     for (const campo of Object.keys(idx)) valores[campo] = get(campo);
@@ -95,4 +100,4 @@ async function leerAutonomos() {
   return leerClientes(rutaAutonomos);
 }
 
-module.exports = { leerClientes, leerAutonomos, verificarDatos, normalizarMetodoPago };
+module.exports = { esRojo, valorCelda, leerClientes, leerAutonomos, verificarDatos, normalizarMetodoPago };
