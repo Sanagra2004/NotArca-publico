@@ -154,3 +154,59 @@ test('desconectar limpia el estado pero conserva los IDs', async () => {
   assert.equal(e.planillaUrl, null);
   assert.ok(leerIdGoogle(configPath, 'spreadsheetId'));
 });
+
+// ── sheets_pendientes.json se vuelca al conectar, al reintentar y al iniciar ──
+async function conPendienteDeSheets() {
+  const ctx = armar();
+  await ctx.g.migrar();
+  const id = leerIdGoogle(ctx.configPath, 'spreadsheetId');
+  ctx.fake.planillas[id].hojas.Monotributo.push(['Fulano', '20123456789', 'x']);
+  fs.writeFileSync(path.join(ctx.dir, 'sheets_pendientes.json'), JSON.stringify([
+    { tipo: 'monotributo', cambio: { cuit: '20123456789', estado: 'OK', chequeo: '10/11/2026 09:00', huella: '' } },
+  ]));
+  const estadoEnPlanilla = () => {
+    const filas = ctx.fake.planillas[id].hojas.Monotributo;
+    return filas[1][filas[0].indexOf('Estado clave')];
+  };
+  const pendientes = () => JSON.parse(fs.readFileSync(path.join(ctx.dir, 'sheets_pendientes.json'), 'utf8'));
+  return { ...ctx, estadoEnPlanilla, pendientes };
+}
+
+test('conectar vuelca sheets_pendientes.json', async () => {
+  const { g, estadoEnPlanilla, pendientes } = await conPendienteDeSheets();
+  await g.conectar();
+  assert.equal(estadoEnPlanilla(), 'OK');
+  assert.deepEqual(pendientes(), []);
+});
+
+test('reintentar vuelca sheets_pendientes.json y reintenta las subidas', async () => {
+  const { g, estadoEnPlanilla, pendientes } = await conPendienteDeSheets();
+  const r = await g.reintentar();
+  assert.deepEqual(r, { subidos: 0, pendientes: 0 });
+  assert.equal(estadoEnPlanilla(), 'OK');
+  assert.deepEqual(pendientes(), []);
+});
+
+test('alIniciar con Google conectado vuelca Sheets y reintenta Drive', async () => {
+  const { alIniciar } = require('../src/google');
+  const { g, estadoEnPlanilla, pendientes } = await conPendienteDeSheets();
+  await alIniciar(g, () => {});
+  assert.equal(estadoEnPlanilla(), 'OK');
+  assert.deepEqual(pendientes(), []);
+  const llamadas = [];
+  await alIniciar({ estaConectado: () => false, fuente: { volcar: async () => llamadas.push('v') }, cola: { reintentarPendientes: async () => llamadas.push('r') } }, () => {});
+  assert.deepEqual(llamadas, []);
+});
+
+test('crearGoogle copia los VEPs a data/drive_staging al encolar', async () => {
+  const { g, dir, fake } = armar();
+  const pdf = path.join(dir, 'VEP_20123456789.pdf');
+  fs.writeFileSync(pdf, '%PDF');
+  g.cola.encolar({ rutaLocal: pdf, cuit: '20123456789', nombre: 'F', tipo: 'monotributo', periodo: '10/2026' });
+  await g.cola.terminar();
+  assert.equal(g.cola.estado().subidos, 1);
+  const subido = Object.values(fake.archivos).find((a) => a.mimeType === 'application/pdf');
+  assert.equal(subido.rutaLocal, path.join(dir, 'drive_staging', 'monotributo-2026-10-20123456789.pdf'));
+  assert.ok(fs.existsSync(path.join(dir, 'drive_staging')));
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'drive_staging')), []);
+});

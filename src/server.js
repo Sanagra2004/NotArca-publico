@@ -45,26 +45,27 @@ function emitirResumenFinal(tipo, resultado, archivo, extras = {}) {
   return resumen;
 }
 
-function crearApp({ google }) {
-  const app = express();
-  app.use(express.json());
-  app.use(express.static(path.join(__dirname, '..', 'public')));
-
+/**
+ * Enlace entre una corrida de ARCA y Google: hooks por cliente y cierre de corrida.
+ * Se exporta para poder testear el orden de las llamadas con un stub.
+ */
+function crearSincronizador({ google, emit }) {
   const { fuente, cola } = google;
 
-  // Lee los clientes del tipo pedido; si hay un aviso (copia local, varias planillas) lo emite.
-  async function leerFuente(tipo) {
-    const r = await fuente.leer(tipo);
-    if (r.aviso) emit(`⚠ ${r.aviso}`);
-    return r;
-  }
-
-  // Hooks para ARCA: marca el estado de la clave y encola el VEP para Drive.
+  // Hooks para ARCA: marca el estado de la clave (y lo vuelca enseguida) y encola el VEP para Drive.
   function hooksPara(tipo) {
+    const marcadosNoFunciona = [];
     return {
+      marcadosNoFunciona,
       onResultado: async ({ cliente, resultado, ruta }) => {
         fuente.marcarResultado(tipo, cliente, resultado);
-        if (resultado === 'ok' && ruta && google.estaConectado()) {
+        if (!google.estaConectado()) return;
+        // Sin await: volcar está serializado y nunca lanza; la marca llega a la planilla sin frenar la corrida.
+        try { Promise.resolve(fuente.volcar()).catch(() => {}); } catch { /* nunca frenar la corrida */ }
+        if (resultado === 'claveEquivocada') {
+          marcadosNoFunciona.push(String(cliente['Nombre'] || '').trim() || soloDigitos(cliente['CUIT']));
+        }
+        if (resultado === 'ok' && ruta) {
           cola.encolar({
             rutaLocal: ruta,
             cuit: soloDigitos(cliente['CUIT']),
@@ -77,16 +78,37 @@ function crearApp({ google }) {
     };
   }
 
-  // Al terminar una corrida de ARCA: vuelca Estado clave a la planilla y espera las subidas.
-  async function cerrarCorrida() {
+  // Al terminar una corrida de ARCA: vuelca Estado clave, espera las subidas y reintenta pendientes.
+  async function cerrarCorrida(hooks) {
     try {
       await fuente.volcar();
       await cola.terminar();
       if (google.estaConectado()) {
+        await cola.reintentarPendientes();
         const { subidos, pendientes } = cola.estado();
         emit(`Drive: ${subidos}/${subidos + pendientes} subidos, ${pendientes} pendientes`);
+        const marcados = (hooks && hooks.marcadosNoFunciona) || [];
+        if (marcados.length) emit(`Marcados como "No funciona" en la planilla: ${marcados.join(', ')}`);
       }
     } catch (e) { emit(`⚠ Error al sincronizar con Google: ${e.message}`); }
+  }
+
+  return { hooksPara, cerrarCorrida };
+}
+
+function crearApp({ google }) {
+  const app = express();
+  app.use(express.json());
+  app.use(express.static(path.join(__dirname, '..', 'public')));
+
+  const { fuente, cola } = google;
+  const { hooksPara, cerrarCorrida } = crearSincronizador({ google, emit });
+
+  // Lee los clientes del tipo pedido; si hay un aviso (copia local, varias planillas) lo emite.
+  async function leerFuente(tipo) {
+    const r = await fuente.leer(tipo);
+    if (r.aviso) emit(`⚠ ${r.aviso}`);
+    return r;
   }
 
   cola.onCambio((estado) => {
@@ -159,8 +181,9 @@ function crearApp({ google }) {
         clientes.forEach(c => emit(`  - ${c.Nombre} (${c.CUIT})`));
       }
       emit(`Clientes a procesar: ${clientes.length}`);
-      const r = await automatizarVeps(clientes, emit, hooksPara('monotributo'));
-      await cerrarCorrida();
+      const hooks = hooksPara('monotributo');
+      const r = await automatizarVeps(clientes, emit, hooks);
+      await cerrarCorrida(hooks);
       emit(`\n=== RESUMEN VEPs ===`);
       emit(`OK Exitosos     : ${r.ok.length}`);
       emit(`Ya al dia       : ${r.yaPago.length}`);
@@ -227,8 +250,9 @@ function crearApp({ google }) {
         emit(`Filtro: ${clientes.length} de ${antes} clientes seleccionados`);
       }
       emit(`Clientes a procesar: ${clientes.length}`);
-      const rV = await automatizarVeps(clientes, emit, hooksPara('monotributo'));
-      await cerrarCorrida();
+      const hooks = hooksPara('monotributo');
+      const rV = await automatizarVeps(clientes, emit, hooks);
+      await cerrarCorrida(hooks);
       emit(`\nVEPs: OK ${rV.ok.length} | Ya al dia ${rV.yaPago.length} | Saltados ${rV.saltados.length} | Errores ${rV.error.length}`);
       const okSet = new Set(rV.ok);
       const aMandar = clientes.filter(c => okSet.has(String(c.CUIT).trim()));
@@ -275,8 +299,9 @@ function crearApp({ google }) {
         clientes.forEach(c => emit(`  - ${c.Nombre} (${c.CUIT})`));
       }
       emit(`Clientes a procesar: ${clientes.length}`);
-      const r = await automatizarAutonomos(clientes, emit, hooksPara('autonomos'));
-      await cerrarCorrida();
+      const hooks = hooksPara('autonomos');
+      const r = await automatizarAutonomos(clientes, emit, hooks);
+      await cerrarCorrida(hooks);
       emit(`\n=== RESUMEN AUTÓNOMOS ===`);
       emit(`OK Exitosos : ${r.ok.length} -> ${JSON.stringify(r.ok)}`);
       emit(`Sin deuda   : ${r.yaPago.length} -> ${JSON.stringify(r.yaPago)}`);
@@ -329,8 +354,9 @@ function crearApp({ google }) {
         emit(`Filtro: ${clientes.length} de ${antes} clientes seleccionados`);
       }
       emit(`Clientes a procesar: ${clientes.length}`);
-      const rA = await automatizarAutonomos(clientes, emit, hooksPara('autonomos'));
-      await cerrarCorrida();
+      const hooks = hooksPara('autonomos');
+      const rA = await automatizarAutonomos(clientes, emit, hooks);
+      await cerrarCorrida(hooks);
       emit(`\nAutónomos: OK ${rA.ok.length} | Sin deuda ${rA.yaPago.length} | Saltados ${rA.saltados.length} | Errores ${rA.error.length}`);
       const okSet = new Set(rA.ok);
       const aMandar = clientes.filter(c => okSet.has(String(c.CUIT).trim()));
@@ -445,6 +471,7 @@ if (require.main === module) {
 
 module.exports = {
   crearApp,
+  crearSincronizador,
   startServer,
   emit,
   emitirResumenFinal,

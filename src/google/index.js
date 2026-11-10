@@ -185,6 +185,7 @@ function crearGoogle({
   async function conectar() {
     await auth.conectar();
     necesitaReconectar = false;
+    await fuente.volcar(); // escrituras de Estado clave que quedaron pendientes (nunca lanza)
   }
 
   function desconectar() {
@@ -209,6 +210,7 @@ function crearGoogle({
   }
 
   async function reintentar() {
+    await fuente.volcar();
     return cola.reintentarPendientes();
   }
 
@@ -231,6 +233,13 @@ function crearGoogle({
   };
 }
 
+/** Al iniciar con Google conectado: vuelca Estado clave pendiente y reintenta las subidas. */
+async function alIniciar(google, log = (m) => console.log(m)) {
+  if (!google.estaConectado()) return;
+  try { await google.fuente.volcar(); } catch (e) { log(`No se pudo volcar Estado clave pendiente: ${e.message}`); }
+  try { await google.cola.reintentarPendientes(); } catch (e) { log(`No se pudieron reintentar las subidas pendientes: ${e.message}`); }
+}
+
 let singleton = null;
 
 /** Crea el singleton la primera vez y lo reutiliza. */
@@ -248,10 +257,8 @@ function obtenerGoogle() {
     log: (m) => console.log(m),
   });
   singleton = google;
-  if (google.estaConectado()) {
-    google.cola.reintentarPendientes().catch((e) => console.log(`No se pudieron reintentar las subidas pendientes: ${e.message}`));
-  }
+  alIniciar(google).catch(() => {});
   return singleton;
 }
 
-module.exports = { obtenerGoogle, crearGoogle, leerIdGoogle, guardarIdGoogle, AVISO_VARIAS };
+module.exports = { obtenerGoogle, crearGoogle, alIniciar, leerIdGoogle, guardarIdGoogle, AVISO_VARIAS };
