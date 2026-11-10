@@ -5,6 +5,7 @@
   "main": "electron/main.js",
   "scripts": {
     "start": "node src/server.js",
+    "test": "node --test",
     "veps": "node src/run_veps.js",
     "whatsapp": "node src/run_whatsapp.js",
     "desktop": "electron .",
