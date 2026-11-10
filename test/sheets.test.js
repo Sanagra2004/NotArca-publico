@@ -130,3 +130,30 @@ test('buscarPlanilla: la mas reciente con avisoVarias', async () => {
   const b = await g.sheets.crearPlanilla('B', [], { notarca: 'clientes' });
   assert.deepEqual(await buscarPlanilla(g), { id: b.id, avisoVarias: true });
 });
+
+test('escribirEstados reintenta 429/5xx con esperas 1s/2s/4s', async () => {
+  const g = crearFakeGoogle();
+  const { id } = await g.sheets.crearPlanilla('NotArca – Clientes', [{ titulo: 'Monotributo', filas: [COLS, ['F', '20123456789', 'x']] }], {});
+  const esperas = [];
+  const repo = crearRepoPlanilla({ api: g, spreadsheetId: id, esperar: async (ms) => { esperas.push(ms); } });
+  g.fallar('sheets.escribir', Object.assign(new Error('Rate limit'), { code: 429 }), 3);
+  await repo.escribirEstados('monotributo', [{ cuit: '20123456789', estado: 'OK' }]);
+  assert.deepEqual(esperas, [1000, 2000, 4000]);
+  assert.equal(g.contar('sheets.escribir'), 4);
+  assert.equal(g.planillas[id].hojas.Monotributo[1][3], 'OK');
+});
+
+test('escribirEstados: tras 4 fallos lanza; 401 no se reintenta', async () => {
+  const g = crearFakeGoogle();
+  const { id } = await g.sheets.crearPlanilla('NotArca – Clientes', [{ titulo: 'Monotributo', filas: [COLS, ['F', '20123456789', 'x']] }], {});
+  const esperas = [];
+  const repo = crearRepoPlanilla({ api: g, spreadsheetId: id, esperar: async (ms) => { esperas.push(ms); } });
+  g.fallar('sheets.escribir', Object.assign(new Error('caído'), { code: 503 }), 4);
+  await assert.rejects(repo.escribirEstados('monotributo', [{ cuit: '20123456789', estado: 'OK' }]), /caído/);
+  assert.equal(g.contar('sheets.escribir'), 4);
+  g.fallar('sheets.escribir', Object.assign(new Error('Unauthorized'), { code: 401 }), 1);
+  esperas.length = 0;
+  await assert.rejects(repo.escribirEstados('monotributo', [{ cuit: '20123456789', estado: 'OK' }]), /Unauthorized/);
+  assert.equal(g.contar('sheets.escribir'), 5);
+  assert.deepEqual(esperas, []);
+});

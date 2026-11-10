@@ -8,6 +8,22 @@ const path = require('path');
 const { huellaClave, soloDigitos } = require('./formatoClientes');
 
 const ERR_SIN_COPIA = 'No se pudo leer Google Sheets y no hay copia local';
+const LIMITE_LECTURA_MS = 90000; // ninguna lectura de Sheets puede frenar una corrida para siempre
+const CODIGOS_RED = new Set(['ENOTFOUND', 'ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'ECONNABORTED']);
+
+// Errores de red/tiempo: el aviso de caché ya lo explica, no hace falta el motivo.
+function esErrorDeRed(e) {
+  if (CODIGOS_RED.has(e && e.code)) return true;
+  return /timeout|timed out|ENOTFOUND|ECONNRESET|ETIMEDOUT|EAI_AGAIN/i.test(String(e && e.message));
+}
+
+function conLimite(promesa, ms) {
+  let timer;
+  const limite = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`timeout: Google Sheets no respondió en ${Math.round(ms / 1000)} s`)), ms);
+  });
+  return Promise.race([promesa, limite]).finally(() => clearTimeout(timer));
+}
 
 const dos = (n) => String(n).padStart(2, '0');
 function formatoChequeo(d) {
@@ -23,7 +39,10 @@ function escribirAtomico(ruta, data) {
   fs.renameSync(tmp, ruta);
 }
 
-function crearFuenteClientes({ dataDir, conectado, obtenerRepo, leerExcel, ahora = () => new Date(), log = () => {} }) {
+function crearFuenteClientes({
+  dataDir, conectado, obtenerRepo, leerExcel, ahora = () => new Date(), log = () => {},
+  limiteLecturaMs = LIMITE_LECTURA_MS,
+}) {
   const rutaCache = path.join(dataDir, 'clientes_cache.json');
   const rutaPend = path.join(dataDir, 'sheets_pendientes.json');
   const origenes = {};
@@ -54,9 +73,11 @@ function crearFuenteClientes({ dataDir, conectado, obtenerRepo, leerExcel, ahora
       return { clientes: await leerExcel(tipo), origen: 'excel', aviso: null };
     }
     try {
-      const repo = await obtenerRepo();
-      if (!repo) throw new Error('No se encontró la planilla de clientes en Google');
-      const clientes = await repo.leer(tipo);
+      const clientes = await conLimite((async () => {
+        const repo = await obtenerRepo();
+        if (!repo) throw new Error('No se encontró la planilla de clientes en Google');
+        return repo.leer(tipo);
+      })(), limiteLecturaMs);
       origenes[tipo] = 'sheets';
       guardarCache(tipo, clientes);
       return { clientes, origen: 'sheets', aviso: null };
@@ -70,7 +91,8 @@ function crearFuenteClientes({ dataDir, conectado, obtenerRepo, leerExcel, ahora
       return {
         clientes: c[tipo],
         origen: 'cache',
-        aviso: `Usando copia del ${dos(d.getDate())}/${dos(d.getMonth() + 1)} ${dos(d.getHours())}:${dos(d.getMinutes())} – puede no tener los últimos cambios`,
+        aviso: `Usando copia del ${dos(d.getDate())}/${dos(d.getMonth() + 1)} ${dos(d.getHours())}:${dos(d.getMinutes())} – puede no tener los últimos cambios`
+          + (esErrorDeRed(e) ? '' : ` (motivo: ${e.message})`),
       };
     }
   }

@@ -62,9 +62,40 @@ test('Google caído -> caché con aviso de fecha', async () => {
   });
   const r = await f.leer('monotributo');
   assert.equal(r.origen, 'cache');
-  assert.equal(r.aviso, 'Usando copia del 10/11 14:32 – puede no tener los últimos cambios');
+  assert.equal(r.aviso, 'Usando copia del 10/11 14:32 – puede no tener los últimos cambios (motivo: boom)');
   assert.deepEqual(r.clientes, CL);
   assert.ok(logs.some((l) => l.includes('boom')));
+});
+
+function conCache() {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'clientes_cache.json'), JSON.stringify({
+    leidoEn: new Date(2026, 10, 10, 14, 32).toISOString(), monotributo: CL }));
+  return dir;
+}
+
+test('error de red -> aviso de caché sin motivo', async () => {
+  for (const err of [
+    Object.assign(new Error('getaddrinfo ENOTFOUND sheets.googleapis.com'), { code: 'ENOTFOUND' }),
+    Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }),
+    Object.assign(new Error('x'), { code: 'ETIMEDOUT' }),
+    Object.assign(new Error('x'), { code: 'EAI_AGAIN' }),
+    new Error('timeout of 30000ms exceeded'),
+  ]) {
+    const r = await armar(conCache(), { repo: repoOk({ leer: async () => { throw err; } }) }).leer('monotributo');
+    assert.equal(r.aviso, 'Usando copia del 10/11 14:32 – puede no tener los últimos cambios', err.message);
+  }
+});
+
+test('lectura de Sheets colgada -> se corta por tiempo y usa la caché', async () => {
+  const f = crearFuenteClientes({
+    dataDir: conCache(), conectado: () => true, leerExcel: async () => [],
+    obtenerRepo: async () => repoOk({ leer: () => new Promise(() => {}) }),
+    limiteLecturaMs: 20,
+  });
+  const r = await f.leer('monotributo');
+  assert.equal(r.origen, 'cache');
+  assert.equal(r.aviso, 'Usando copia del 10/11 14:32 – puede no tener los últimos cambios');
 });
 
 test('obtenerRepo null estando conectado -> caché', async () => {

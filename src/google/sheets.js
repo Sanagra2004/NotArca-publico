@@ -3,6 +3,7 @@
 // No debe requerir ../config.
 
 const { mapearEncabezados, armarCliente, soloDigitos } = require('../formatoClientes');
+const { conReintentos, dormir } = require('./reintentos');
 
 const HOJAS = { monotributo: 'Monotributo', autonomos: 'Autónomos' };
 const COLUMNAS_NOTARCA = ['Estado clave', 'Último chequeo', '_huella'];
@@ -44,7 +45,10 @@ async function buscarPlanilla(api) {
   return { id: ord[0].id, avisoVarias: res.length > 1 };
 }
 
-function crearRepoPlanilla({ api, spreadsheetId, log = () => {} }) {
+function crearRepoPlanilla({ api, spreadsheetId, log = () => {}, esperar = dormir }) {
+  // Escrituras con la misma política de reintentos que Drive (429/5xx).
+  const escribir = (datos) => conReintentos(() => api.sheets.escribir(spreadsheetId, datos), { esperar });
+
   async function leerRango(hoja, rango) {
     try {
       return await api.sheets.leer(spreadsheetId, rango);
@@ -64,7 +68,7 @@ function crearRepoPlanilla({ api, spreadsheetId, log = () => {} }) {
       encabezado.forEach((v, i) => { if (String(v ?? '').trim() !== '') ultimo = i; });
       const inicio = ultimo + 1;
       const fin = inicio + faltantesNotarca.length - 1;
-      await api.sheets.escribir(spreadsheetId, [{
+      await escribir([{
         rango: `${citar(hoja)}!${letraColumna(inicio)}1:${letraColumna(fin)}1`,
         valores: [faltantesNotarca],
       }]);
@@ -120,7 +124,7 @@ function crearRepoPlanilla({ api, spreadsheetId, log = () => {} }) {
       if (c.huella !== undefined) celda('_huella', fila, c.huella);
     }
 
-    if (datos.length) await api.sheets.escribir(spreadsheetId, datos);
+    if (datos.length) await escribir(datos);
     return { noEncontrados };
   }
 

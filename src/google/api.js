@@ -6,9 +6,15 @@ const MIME_CARPETA = 'application/vnd.google-apps.folder';
 const MIME_PLANILLA = 'application/vnd.google-apps.spreadsheet';
 const esc = (s) => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
-function crearApi(oauthClient) {
-  const drive = google.drive({ version: 'v3', auth: oauthClient });
-  const sheets = google.sheets({ version: 'v4', auth: oauthClient });
+// gaxios no pone timeout por defecto: sin esto una conexión colgada frena la corrida.
+const TIMEOUT_MS = 30000;       // metadatos de Drive y Sheets
+const TIMEOUT_PDF_MS = 120000;  // subir o reemplazar un PDF
+const META = { timeout: TIMEOUT_MS };
+const PDF = { timeout: TIMEOUT_PDF_MS };
+
+function crearApi(oauthClient, { googleLib = google } = {}) {
+  const drive = googleLib.drive({ version: 'v3', auth: oauthClient });
+  const sheets = googleLib.sheets({ version: 'v4', auth: oauthClient });
 
   return {
     drive: {
@@ -26,14 +32,14 @@ function crearApi(oauthClient) {
           orderBy: 'createdTime',
           pageSize: 100,
           spaces: 'drive',
-        });
+        }, META);
         return res.data.files || [];
       },
       async crearCarpeta(nombre, padreId, appProperties) {
         const requestBody = { name: nombre, mimeType: MIME_CARPETA };
         if (padreId) requestBody.parents = [padreId];
         if (appProperties) requestBody.appProperties = appProperties;
-        const res = await drive.files.create({ requestBody, fields: 'id' });
+        const res = await drive.files.create({ requestBody, fields: 'id' }, META);
         return res.data.id;
       },
       async subirPdf({ nombre, padreId, rutaLocal }) {
@@ -43,14 +49,14 @@ function crearApi(oauthClient) {
           requestBody,
           media: { mimeType: 'application/pdf', body: fs.createReadStream(rutaLocal) },
           fields: 'id',
-        });
+        }, PDF);
         return res.data.id;
       },
       async reemplazarPdf(fileId, rutaLocal) {
         await drive.files.update({
           fileId,
           media: { mimeType: 'application/pdf', body: fs.createReadStream(rutaLocal) },
-        });
+        }, PDF);
       },
     },
     sheets: {
@@ -69,9 +75,9 @@ function crearApi(oauthClient) {
             })),
           },
           fields: 'spreadsheetId,spreadsheetUrl,sheets.properties',
-        });
+        }, META);
         const id = res.data.spreadsheetId;
-        if (appProperties) await drive.files.update({ fileId: id, requestBody: { appProperties } });
+        if (appProperties) await drive.files.update({ fileId: id, requestBody: { appProperties } }, META);
         const hojaIds = {};
         for (const s of res.data.sheets || []) hojaIds[s.properties.title] = s.properties.sheetId;
         return { id, url: res.data.spreadsheetUrl || `https://docs.google.com/spreadsheets/d/${id}/edit`, hojaIds };
@@ -79,7 +85,7 @@ function crearApi(oauthClient) {
       async leer(spreadsheetId, rango) {
         const res = await sheets.spreadsheets.values.get({
           spreadsheetId, range: rango, valueRenderOption: 'FORMATTED_VALUE',
-        });
+        }, META);
         return res.data.values || [];
       },
       async escribir(spreadsheetId, datos) {
@@ -89,10 +95,10 @@ function crearApi(oauthClient) {
             valueInputOption: 'RAW',
             data: datos.map((d) => ({ range: d.rango, values: d.valores })),
           },
-        });
+        }, META);
       },
       async formatear(spreadsheetId, requests) {
-        await sheets.spreadsheets.batchUpdate({ spreadsheetId, requestBody: { requests } });
+        await sheets.spreadsheets.batchUpdate({ spreadsheetId, requestBody: { requests } }, META);
       },
       url(spreadsheetId) {
         return `https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit`;
@@ -101,4 +107,4 @@ function crearApi(oauthClient) {
   };
 }
 
-module.exports = { crearApi, MIME_CARPETA, MIME_PLANILLA };
+module.exports = { crearApi, MIME_CARPETA, MIME_PLANILLA, TIMEOUT_MS, TIMEOUT_PDF_MS };
