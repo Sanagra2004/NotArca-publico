@@ -28,7 +28,8 @@ Esta guía se hace **una sola vez** y lleva unos 15 minutos. No hace falta saber
    Si cambiaste la carpeta de datos con la variable de entorno `NOTARCA_DATA_DIR`, guardalo en esa carpeta en lugar de la de arriba (con el mismo nombre de archivo).
 
 9. **Publicá la app** (importante). Volvé a **APIs y servicios → Pantalla de consentimiento de OAuth** (o **Google Auth Platform → Público / Audience**) y en **Estado de publicación** apretá **Publicar app** (*Publish app*) y confirmá. El estado tiene que quedar en **En producción** (*In production*).
-   - Como NotArca usa solo el permiso `drive.file` (que Google no considera sensible), **no hace falta pedir la verificación de Google** ni completar ningún formulario: alcanza con apretar Publicar.
+   - Para habilitar **Publicar app**, Google pide en **Desarrollo de la marca** (*Branding*) una **URL de página principal** y una **URL de política de privacidad**. Sin eso, el botón queda gris. Si todavía no las tenés, podés dejar la app en **Testing** para probar (con tu mail en **Usuarios de prueba**): funciona igual, pero cada 7 días te pide reconectar.
+   - Como NotArca usa solo el permiso `drive.file` (que Google no considera sensible), **no hace falta pedir la verificación de Google**: completadas esas dos URLs, alcanza con apretar Publicar.
    - ¿Por qué? Si la app queda en **Testing** (Prueba), Google vence el permiso a los **7 días** y vas a tener que apretar **Reconectar Google** todas las semanas.
    - Aunque la publiques, al conectar Google va a seguir mostrando la pantalla **"Google no verificó esta app"**. Es normal (la app la creaste vos): ver el paso 2 de "Primer uso".
 
