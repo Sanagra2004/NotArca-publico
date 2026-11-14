@@ -4,7 +4,9 @@
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
-const { URL_ARCA, CARPETA_VEPS, ARCHIVO_ERRORES } = require('./config');
+const { URL_ARCA, CARPETA_VEPS, CARPETA_LOGS, ARCHIVO_ERRORES } = require('./config');
+
+const soloDigitosCuit = (cuit) => String(cuit || '').replace(/\D/g, '') || 'sin-cuit';
 const { normalizarMetodoPago } = require('./excel');
 const { esClaveEquivocada } = require('./arcaLogin');
 const { crearMensajeDeuda } = require('./deuda');
@@ -274,7 +276,10 @@ async function procesarCliente(page, cliente, headlessContext, log = console.log
     await sleep(1000);
 
     // ── Seleccion del medio de pago (cascada de estrategias) ──
-    const selectorMetodoPago = new SelectorMetodoPago(ccma, log);
+    const selectorMetodoPago = new SelectorMetodoPago(ccma, log, {
+      carpetaDiagnostico: CARPETA_LOGS,
+      etiqueta: soloDigitosCuit(cuit),
+    });
     const resultadoMetodo = await selectorMetodoPago.seleccionar(metodo);
     ccma = resultadoMetodo.pagina;
     if (!resultadoMetodo.ok) {
