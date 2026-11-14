@@ -98,6 +98,57 @@ test('cerrarCorrida sin marcados no emite la línea de "No funciona"', async () 
   assert.ok(!lineas.some((l) => /No funciona/.test(l)));
 });
 
+function stubDeudas(orden) {
+  const ops = [];
+  return {
+    ops,
+    registrar: (op) => { orden.push(`deuda:${op.op}`); ops.push(op); },
+    volcar: async () => { orden.push('volcarDeudas'); return { ok: true, filas: [{}, {}] }; },
+    leerSeleccion: async () => [],
+  };
+}
+
+test('primera pasada: los meses adeudados se registran en la hoja Deudas (solo Monotributo)', async () => {
+  const { google, orden } = stubGoogle();
+  google.deudas = stubDeudas(orden);
+  const s = crearSincronizador({ google, emit: () => {} });
+  await s.hooksPara('monotributo').onResultado({ cliente: cliente('Ana', '27-11111111-1'), resultado: 'ok', ruta: '/x/VEP.pdf', deudas: ['09/2026'] });
+  await s.hooksPara('monotributo').onResultado({ cliente: cliente('Beto', '20-22222222-2'), resultado: 'yaPago', deudas: [] });
+  await s.hooksPara('monotributo').onResultado({ cliente: cliente('Ceci', '3'), resultado: 'error' }); // sin dato: no toca la hoja
+  await s.hooksPara('autonomos').onResultado({ cliente: cliente('Dani', '4'), resultado: 'ok', ruta: '/x/A.pdf', deudas: ['09/2026'] });
+  assert.deepEqual(google.deudas.ops.map((o) => [o.op, o.nombre, o.periodos]), [
+    ['detectar', 'Ana', ['09/2026']],
+    ['detectar', 'Beto', []],
+  ]);
+  assert.equal(google.deudas.ops[0].cuitMostrar, '27-11111111-1');
+});
+
+test('segunda pasada: el resultado del mes se registra y el PDF va a Drive en la carpeta de su mes', async () => {
+  const { google, orden, encolados } = stubGoogle();
+  google.deudas = stubDeudas(orden);
+  const h = crearSincronizador({ google, emit: () => {} }).hooksPara('monotributo');
+  await h.onResultado({ cliente: cliente('Ana', '27-11111111-1'), resultado: 'ok', ruta: '/x/VEP_27111111111_09-2026.pdf', periodo: '09/2026' });
+  await h.onResultado({ cliente: cliente('Ana', '27-11111111-1'), resultado: 'saltado', periodo: '10/2026' });
+  assert.deepEqual(google.deudas.ops.map((o) => [o.op, o.periodo, o.resultado]), [
+    ['resultado', '09/2026', 'ok'],
+    ['resultado', '10/2026', 'saltado'],
+  ]);
+  assert.equal(encolados.length, 1);
+  assert.equal(encolados[0].periodo, '09/2026');
+  assert.match(encolados[0].generadoEn, /^\d{2}\/\d{4}$/);
+  assert.ok(!orden.includes('marcar:monotributo:saltado'));
+});
+
+test('cerrarCorrida vuelca la hoja Deudas y avisa cuántos meses quedaron', async () => {
+  const { google, orden } = stubGoogle();
+  google.deudas = stubDeudas(orden);
+  const lineas = [];
+  const s = crearSincronizador({ google, emit: (m) => lineas.push(m) });
+  await s.cerrarCorrida(s.hooksPara('monotributo'));
+  assert.deepEqual(orden, ['volcar', 'volcarDeudas', 'terminar', 'reintentarPendientes']);
+  assert.ok(lineas.some((l) => /Hoja "Deudas" actualizada: 2 mes/.test(l)), lineas.join('\n'));
+});
+
 // ── 409 cuando hay una tarea en curso ──
 let server; let base; let liberar;
 before(async () => {
@@ -108,6 +159,29 @@ before(async () => {
   base = `http://127.0.0.1:${server.address().port}`;
 });
 after(() => new Promise((r) => { server.closeAllConnections?.(); server.close(r); }));
+
+test('veps-atrasados sin meses tildados avisa y termina', async () => {
+  const { google, orden } = stubGoogle();
+  google.deudas = stubDeudas(orden);
+  const s2 = crearApp({ google }).listen(0);
+  await new Promise((r) => s2.once('listening', r));
+  try {
+    const r = await fetch(`http://127.0.0.1:${s2.address().port}/api/veps-atrasados`, { method: 'POST' });
+    assert.equal(r.status, 200);
+    await new Promise((res) => setTimeout(res, 50));
+  } finally { await new Promise((res) => { s2.closeAllConnections?.(); s2.close(res); }); }
+});
+
+test('veps-atrasados sin Google devuelve 400', async () => {
+  const { google } = stubGoogle({ conectado: false });
+  const s2 = crearApp({ google }).listen(0);
+  await new Promise((r) => s2.once('listening', r));
+  try {
+    const r = await fetch(`http://127.0.0.1:${s2.address().port}/api/veps-atrasados`, { method: 'POST' });
+    assert.equal(r.status, 400);
+    assert.match((await r.json()).error, /conectar Google/);
+  } finally { await new Promise((res) => { s2.closeAllConnections?.(); s2.close(res); }); }
+});
 
 test('migrar y reintentar-subidas devuelven 409 si hay una tarea en curso', async () => {
   const post = (r) => fetch(`${base}/api/google/${r}`, { method: 'POST' });

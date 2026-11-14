@@ -9,6 +9,7 @@ const { crearRepoPlanilla, buscarPlanilla } = require('./sheets');
 const { crearRepoDrive, crearColaSubidas } = require('./drive');
 const { migrarExcel } = require('./migrar');
 const { crearFuenteClientes } = require('../clientes');
+const { crearRegistroDeudas } = require('./deudas');
 
 const AVISO_VARIAS = 'Hay más de una planilla de NotArca; se usa la más reciente.';
 
@@ -146,7 +147,13 @@ function crearGoogle({
         return base()[metodo](...args);
       }
     };
-    return { leer: conRespaldo('leer'), escribirEstados: conRespaldo('escribirEstados'), url: () => base().url() };
+    return {
+      leer: conRespaldo('leer'),
+      escribirEstados: conRespaldo('escribirEstados'),
+      leerDeudas: conRespaldo('leerDeudas'),
+      aplicarDeudas: conRespaldo('aplicarDeudas'),
+      url: () => base().url(),
+    };
   }
 
   function obtenerRepoDrive() {
@@ -175,6 +182,11 @@ function crearGoogle({
     volcar: () => fuenteBase.volcar(),
   };
 
+  // Hoja "Deudas": meses adeudados de Monotributo y casillas para generar sus VEPs.
+  const deudas = crearRegistroDeudas({
+    dataDir, conectado: () => auth.estaConectado(), obtenerRepo, log,
+  });
+
   const cola = crearColaSubidas({
     repo: { subir: (item) => obtenerRepoDrive().subir(item) },
     archivoPendientes: path.join(dataDir, 'drive_pendientes.json'),
@@ -186,6 +198,7 @@ function crearGoogle({
     await auth.conectar();
     necesitaReconectar = false;
     await fuente.volcar(); // escrituras de Estado clave que quedaron pendientes (nunca lanza)
+    await deudas.volcar(); // meses adeudados que quedaron pendientes (nunca lanza)
   }
 
   function desconectar() {
@@ -211,6 +224,7 @@ function crearGoogle({
 
   async function reintentar() {
     await fuente.volcar();
+    await deudas.volcar();
     return cola.reintentarPendientes();
   }
 
@@ -228,7 +242,7 @@ function crearGoogle({
   }
 
   return {
-    auth, fuente, cola, estado, conectar, desconectar, migrar, reintentar,
+    auth, fuente, cola, deudas, estado, conectar, desconectar, migrar, reintentar,
     estaConectado: () => auth.estaConectado(),
   };
 }
@@ -237,6 +251,9 @@ function crearGoogle({
 async function alIniciar(google, log = (m) => console.log(m)) {
   if (!google.estaConectado()) return;
   try { await google.fuente.volcar(); } catch (e) { log(`No se pudo volcar Estado clave pendiente: ${e.message}`); }
+  if (google.deudas) {
+    try { await google.deudas.volcar(); } catch (e) { log(`No se pudo volcar la hoja Deudas pendiente: ${e.message}`); }
+  }
   try { await google.cola.reintentarPendientes(); } catch (e) { log(`No se pudieron reintentar las subidas pendientes: ${e.message}`); }
 }
 

@@ -226,6 +226,8 @@
     .status { font-size: 12px; color: var(--muted); margin-top: 8px; min-height: 16px; }
     .row { display: flex; gap: 8px; flex-wrap: wrap; }
     .row button { flex: 1 1 auto; }
+    .atrasados-box { margin-top: 14px; padding: 12px 14px; border: 1px dashed var(--border, #ccd); border-radius: 10px; }
+    .atrasados-box p { margin: 6px 0 10px; font-size: 13px; }
     .seleccion-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
                      padding: 10px 12px; background: var(--panel-2);
                      border: 1px solid var(--border); border-radius: 8px; margin: 12px 0; }
@@ -540,6 +542,15 @@
         <button class="btn-green"   id="btnWhatsapp">✉ Enviar VEPs por WhatsApp</button>
         <button class="btn-yellow"  id="btnFull">⚡ Flujo completo (VEPs + WhatsApp)</button>
       </div>
+      <div class="atrasados-box">
+        <strong>📅 Meses adeudados</strong>
+        <p>Al descargar los VEPs del mes, NotArca anota en la hoja <strong>«Deudas»</strong> de la planilla qué meses anteriores debe cada cliente.
+        Tildá en esa hoja la casilla <strong>«Generar VEP»</strong> de los meses que quieras y apretá este botón: se genera un VEP por cada mes tildado.
+        Después se mandan con <strong>«Enviar VEPs por WhatsApp»</strong>, junto con los del mes.</p>
+        <div class="actions">
+          <button class="btn-primary" id="btnAtrasados">📅 Generar VEPs atrasados (hoja Deudas)</button>
+        </div>
+      </div>
       <div class="status" id="status">Listo.</div>
     </section>
 
@@ -810,7 +821,7 @@
     function setBusy(yes, msg = '', target = 'monotributo') {
       const btns = target === 'autonomo'
         ? ['btnAutonomos','btnWhatsappAutonomos','btnFullAutonomos']
-        : ['btnVeps','btnWhatsapp','btnFull'];
+        : ['btnVeps','btnWhatsapp','btnFull','btnAtrasados'];
       const statusEl = target === 'autonomo' ? $('statusAutonomos') : status;
       btns.forEach(id => $(id) && ($(id).disabled = yes));
       statusEl.textContent = msg || (yes ? 'Trabajando…' : 'Listo.');
@@ -1242,6 +1253,15 @@
       if (!confirmarSiPocos('hacer flujo completo')) return;
       setBusy(true, 'Flujo completo en marcha…');
       const { status: st, body } = await postJSON('/api/full', bodyConSeleccion());
+      if (st !== 200) { setBusy(false, 'Error: ' + (body.error || st)); return; }
+      suscribirseAlFinConNotif(() => setBusy(false, 'Listo.'));
+    });
+
+    $('btnAtrasados').addEventListener('click', async () => {
+      if (tipoActual !== 'monotributista') { alert('Cambia a Monotributistas antes de usar este botón'); return; }
+      if (!confirm('Se van a generar los VEPs de los meses tildados en la hoja "Deudas" de la planilla de Google. ¿Seguimos?')) return;
+      setBusy(true, 'Generando VEPs atrasados…');
+      const { status: st, body } = await postJSON('/api/veps-atrasados', {});
       if (st !== 200) { setBusy(false, 'Error: ' + (body.error || st)); return; }
       suscribirseAlFinConNotif(() => setBusy(false, 'Listo.'));
     });

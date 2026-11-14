@@ -4,6 +4,7 @@
 
 const { mapearEncabezados, armarCliente, soloDigitos } = require('../formatoClientes');
 const { conReintentos, dormir } = require('./reintentos');
+const { crearRepoDeudas } = require('./deudas');
 
 const HOJAS = { monotributo: 'Monotributo', autonomos: 'Autónomos' };
 const COLUMNAS_NOTARCA = ['Estado clave', 'Último chequeo', '_huella'];
@@ -128,7 +129,14 @@ function crearRepoPlanilla({ api, spreadsheetId, log = () => {}, esperar = dormi
     return { noEncontrados };
   }
 
-  return { leer, escribirEstados, url: () => api.sheets.url(spreadsheetId) };
+  const deudas = crearRepoDeudas({ api, spreadsheetId, esperar });
+
+  return {
+    leer, escribirEstados,
+    leerDeudas: () => deudas.leer(),
+    aplicarDeudas: (ops) => deudas.aplicar(ops),
+    url: () => api.sheets.url(spreadsheetId),
+  };
 }
 
 module.exports = { crearRepoPlanilla, buscarPlanilla, letraColumna };

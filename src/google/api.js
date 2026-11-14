@@ -82,11 +82,29 @@ function crearApi(oauthClient, { googleLib = google } = {}) {
         for (const s of res.data.sheets || []) hojaIds[s.properties.title] = s.properties.sheetId;
         return { id, url: res.data.spreadsheetUrl || `https://docs.google.com/spreadsheets/d/${id}/edit`, hojaIds };
       },
-      async leer(spreadsheetId, rango) {
+      // { sinFormato: true } devuelve los valores crudos (las casillas como true/false).
+      async leer(spreadsheetId, rango, { sinFormato = false } = {}) {
         const res = await sheets.spreadsheets.values.get({
-          spreadsheetId, range: rango, valueRenderOption: 'FORMATTED_VALUE',
+          spreadsheetId, range: rango, valueRenderOption: sinFormato ? 'UNFORMATTED_VALUE' : 'FORMATTED_VALUE',
         }, META);
         return res.data.values || [];
+      },
+      async limpiar(spreadsheetId, rango) {
+        await sheets.spreadsheets.values.clear({ spreadsheetId, range: rango, requestBody: {} }, META);
+      },
+      // { 'Título de hoja': sheetId }
+      async hojas(spreadsheetId) {
+        const res = await sheets.spreadsheets.get({ spreadsheetId, fields: 'sheets.properties(sheetId,title)' }, META);
+        const out = {};
+        for (const s of res.data.sheets || []) out[s.properties.title] = s.properties.sheetId;
+        return out;
+      },
+      async agregarHoja(spreadsheetId, titulo) {
+        const res = await sheets.spreadsheets.batchUpdate({
+          spreadsheetId,
+          requestBody: { requests: [{ addSheet: { properties: { title: titulo } } }] },
+        }, META);
+        return res.data.replies[0].addSheet.properties.sheetId;
       },
       async escribir(spreadsheetId, datos) {
         await sheets.spreadsheets.values.batchUpdate({

@@ -5,7 +5,7 @@ const path = require('path');
 const express = require('express');
 const open = require('open');
 const { PORT, ESTUDIO_NOMBRE, ESTUDIO_CONTACTO } = require('./config');
-const { automatizarVeps } = require('./arca');
+const { automatizarVeps, automatizarVepsAtrasados } = require('./arca');
 const { automatizarAutonomos } = require('./autonomos');
 const { enviarVepsPorWhatsapp, enviarVepsPorWhatsappAutonomos } = require('./whatsapp');
 const { generarReporteAudit, limpiarAuditAntigua, obtenerHistorialCliente, obtenerEstadisticasClientes } = require('./audit');
@@ -51,28 +51,46 @@ function emitirResumenFinal(tipo, resultado, archivo, extras = {}) {
  */
 function crearSincronizador({ google, emit }) {
   const { fuente, cola } = google;
+  const deudas = google.deudas || null;
 
   // Hooks para ARCA: marca el estado de la clave (y lo vuelca enseguida) y encola el VEP para Drive.
   function hooksPara(tipo) {
     const marcadosNoFunciona = [];
     return {
       marcadosNoFunciona,
-      onResultado: async ({ cliente, resultado, ruta }) => {
-        fuente.marcarResultado(tipo, cliente, resultado);
+      onResultado: async ({ cliente, resultado, ruta, deudas: periodosAdeudados, periodo, mensaje }) => {
+        if (resultado !== 'saltado') fuente.marcarResultado(tipo, cliente, resultado);
         if (!google.estaConectado()) return;
+        // Hoja Deudas (solo Monotributo): primera pasada anota meses, segunda pasada el resultado.
+        if (deudas && tipo === 'monotributo') {
+          try {
+            if (periodo) {
+              deudas.registrar({ op: 'resultado', cuit: cliente['CUIT'], periodo, resultado, mensaje });
+            } else if (Array.isArray(periodosAdeudados)) {
+              deudas.registrar({
+                op: 'detectar', cuit: cliente['CUIT'], cuitMostrar: String(cliente['CUIT'] || '').trim(),
+                nombre: String(cliente['Nombre'] || '').trim(), periodos: periodosAdeudados,
+              });
+            }
+          } catch { /* nunca frenar la corrida */ }
+        }
+        if (resultado === 'saltado') return;
         // Sin await: volcar está serializado y nunca lanza; la marca llega a la planilla sin frenar la corrida.
         try { Promise.resolve(fuente.volcar()).catch(() => {}); } catch { /* nunca frenar la corrida */ }
         if (resultado === 'claveEquivocada') {
           marcadosNoFunciona.push(String(cliente['Nombre'] || '').trim() || soloDigitos(cliente['CUIT']));
         }
         if (resultado === 'ok' && ruta) {
-          cola.encolar({
+          const actual = periodoDeFecha(new Date());
+          const item = {
             rutaLocal: ruta,
             cuit: soloDigitos(cliente['CUIT']),
             nombre: String(cliente['Nombre'] || '').trim(),
             tipo,
-            periodo: periodoDeFecha(new Date()),
-          });
+            periodo: periodo || actual,
+          };
+          if (periodo && periodo !== actual) item.generadoEn = actual;
+          cola.encolar(item);
         }
       },
     };
@@ -82,6 +100,16 @@ function crearSincronizador({ google, emit }) {
   async function cerrarCorrida(hooks) {
     try {
       await fuente.volcar();
+      if (deudas && google.estaConectado()) {
+        const r = await deudas.volcar();
+        if (r && r.ok && r.filas) {
+          const n = r.filas.length;
+          emit(n ? `Hoja "Deudas" actualizada: ${n} mes(es) adeudado(s). Tildá en la planilla los que quieras generar.`
+            : 'Hoja "Deudas" actualizada: nadie debe meses anteriores.');
+        } else if (r && !r.ok) {
+          emit('⚠ No se pudo actualizar la hoja "Deudas"; se reintenta en la próxima corrida.');
+        }
+      }
       await cola.terminar();
       if (google.estaConectado()) {
         await cola.reintentarPendientes();
@@ -216,6 +244,7 @@ function crearApp({ google }) {
       const r = await enviarVepsPorWhatsapp(clientes, emit);
       emit(`\n=== RESUMEN WHATSAPP ===`);
       emit(`OK Enviados : ${r.ok.length} -> ${JSON.stringify(r.ok)}`);
+      if ((r.atrasados || []).length) emit(`Atrasados   : ${r.atrasados.length} -> ${JSON.stringify(r.atrasados)}`);
       emit(`Saltados    : ${r.saltados.length} -> ${JSON.stringify(r.saltados)}`);
       emit(`Sin tel     : ${r.sinTelefono.length} -> ${JSON.stringify(r.sinTelefono)}`);
       emit(`Sin PDF     : ${r.sinPdf.length} -> ${JSON.stringify(r.sinPdf)}`);
@@ -280,6 +309,66 @@ function crearApp({ google }) {
           archivo: archivoWhatsapp,
         },
       });
+    } catch (e) { emit(`ERROR: ${e.message}`); }
+    finally { busy = false; emit('-- Tarea terminada --'); }
+  });
+
+  // Segunda pasada: genera los VEPs de los meses atrasados tildados en la hoja "Deudas".
+  app.post('/api/veps-atrasados', async (req, res) => {
+    if (busy) return res.status(409).json({ ok: false, error: 'Ya hay tarea en curso.' });
+    if (!google.estaConectado() || !google.deudas) {
+      return res.status(400).json({ ok: false, error: 'Para generar VEPs atrasados tenés que conectar Google (se eligen en la hoja "Deudas" de la planilla).' });
+    }
+    busy = true;
+    res.json({ ok: true, msg: 'Iniciando VEPs atrasados...' });
+    try {
+      const seleccion = await google.deudas.leerSeleccion();
+      if (!seleccion.length) {
+        emit('No hay meses tildados en la hoja "Deudas". Tildá la casilla "Generar VEP" de los meses que quieras y volvé a apretar el botón.');
+        return;
+      }
+      const clientes = (await leerFuente('monotributo')).clientes;
+      const porCuit = new Map(clientes.map((c) => [soloDigitos(c.CUIT), c]));
+      const pedidos = [];
+      const sinCliente = [];
+      for (const s of seleccion) {
+        const c = porCuit.get(soloDigitos(s.cuit));
+        if (c) pedidos.push({ cliente: c, periodo: s.periodo });
+        else sinCliente.push(s);
+      }
+      for (const s of sinCliente) {
+        emit(`⚠ ${s.cliente || s.cuit} (${s.periodo}): el CUIT no está en la hoja Monotributo, se omite.`);
+        google.deudas.registrar({ op: 'resultado', cuit: s.cuit, periodo: s.periodo, resultado: 'sinCliente' });
+      }
+      emit(`Meses atrasados a generar: ${pedidos.length}`);
+      pedidos.forEach((p) => emit(`  - ${p.cliente.Nombre} (${p.cliente.CUIT}) → ${p.periodo}`));
+      const hooks = hooksPara('monotributo');
+      const r = await automatizarVepsAtrasados(pedidos, emit, hooks);
+      await cerrarCorrida(hooks);
+
+      const de = (res) => r.items.filter((i) => i.resultado === res);
+      const lista = (arr) => arr.map((i) => `${i.cuit} ${i.periodo}`);
+      emit(`\n=== RESUMEN VEPs ATRASADOS ===`);
+      emit(`OK Generados    : ${de('ok').length}`);
+      emit(`Ya pagos        : ${de('yaPago').length}`);
+      const otros = r.items.filter((i) => !['ok', 'yaPago'].includes(i.resultado));
+      emit(`Con problemas   : ${otros.length}`);
+      otros.forEach((i) => emit(`  - ${i.nombre} ${i.periodo}: ${i.motivo || i.resultado}`));
+      emit('Los PDFs se mandan con el botón "Enviar VEPs por WhatsApp", igual que los del mes.');
+
+      const detalle = {};
+      for (const i of r.items) {
+        detalle[`${i.cuit} ${i.periodo}`] = { nombre: `${i.nombre} – ${i.periodo}`, motivo: i.motivo || '' };
+      }
+      const resumen = {
+        ok: lista(de('ok')), yaPago: lista(de('yaPago')),
+        cambioClave: lista(de('cambioClave')), claveEquivocada: lista(de('claveEquivocada')),
+        metodoNoEncontrado: lista(de('metodoNoEncontrado')), saltados: lista(de('saltado')),
+        error: lista(de('error')), detalle,
+      };
+      const archivoResumen = guardarResumen('VEPs atrasados - Monotributo', resumen);
+      emit(`Resumen guardado : ${archivoResumen}`);
+      emitirResumenFinal('VEPs atrasados - Monotributo', resumen, archivoResumen);
     } catch (e) { emit(`ERROR: ${e.message}`); }
     finally { busy = false; emit('-- Tarea terminada --'); }
   });

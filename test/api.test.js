@@ -21,10 +21,12 @@ function libFalsa() {
     } }),
     sheets: () => ({ spreadsheets: {
       create: metodo('spreadsheets.create', { spreadsheetId: 's', sheets: [] }),
-      batchUpdate: metodo('spreadsheets.batchUpdate', {}),
+      batchUpdate: metodo('spreadsheets.batchUpdate', { replies: [{ addSheet: { properties: { sheetId: 7 } } }] }),
+      get: metodo('spreadsheets.get', { sheets: [{ properties: { title: 'Deudas', sheetId: 7 } }] }),
       values: {
         get: metodo('values.get', { values: [] }),
         batchUpdate: metodo('values.batchUpdate', {}),
+        clear: metodo('values.clear', {}),
       },
     } }),
   };
@@ -45,6 +47,10 @@ test('crearApi pone timeout en cada llamada: 30 s metadatos, 120 s PDFs', async 
   await api.sheets.leer('s', 'A1');
   await api.sheets.escribir('s', []);
   await api.sheets.formatear('s', []);
+  await api.sheets.leer('s', 'A1', { sinFormato: true });
+  await api.sheets.limpiar('s', 'A2:E');
+  assert.deepEqual(await api.sheets.hojas('s'), { Deudas: 7 });
+  assert.equal(await api.sheets.agregarHoja('s', 'Deudas'), 7);
   const meta = llamadas.length;
   await api.drive.subirPdf({ nombre: 'a.pdf', padreId: 'p', rutaLocal: pdf });
   await api.drive.reemplazarPdf('f', pdf);

@@ -12,6 +12,15 @@ function periodosUnicos(lineas) {
   )];
 }
 
+// Meses adeudados anteriores a `periodoActual` ('MM/AAAA'), sin repetir y en orden.
+function periodosAdeudados(lineas, periodoActual) {
+  const valor = (p) => { const [m, a] = p.split('/').map(Number); return a * 12 + m; };
+  const tope = valor(periodoActual);
+  return periodosUnicos(lineas)
+    .filter((p) => valor(p) < tope)
+    .sort((a, b) => valor(a) - valor(b));
+}
+
 function crearMensajeDeuda({ nombre, cuit, tipo, lineas }) {
   const periodos = periodosUnicos(lineas);
   const lista = periodos.length > 0
@@ -32,4 +41,4 @@ function crearMensajeDeuda({ nombre, cuit, tipo, lineas }) {
   ].join('\n');
 }
 
-module.exports = { crearMensajeDeuda };
+module.exports = { crearMensajeDeuda, periodosAdeudados, extraerPeriodo };

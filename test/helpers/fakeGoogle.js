@@ -107,7 +107,7 @@ function crearFakeGoogle() {
           dic[h.titulo] = (h.filas || []).map((f) => f.map((v) => String(v ?? '')));
           hojaIds[h.titulo] = i;
         });
-        planillas[id] = { titulo, appProperties: { ...(appProperties || {}) }, hojas: dic, formatos: [] };
+        planillas[id] = { titulo, appProperties: { ...(appProperties || {}) }, hojas: dic, formatos: [], hojaIds: { ...hojaIds } };
         return { id, url: api.sheets.url(id), hojaIds };
       }),
       leer: envolver('sheets.leer', async (id, rango) => {
@@ -142,6 +142,37 @@ function crearFakeGoogle() {
             });
           });
         }
+      }),
+      limpiar: envolver('sheets.limpiar', async (id, rango) => {
+        const p = planillas[id];
+        if (!p) throw new Error(`Requested entity was not found: ${id}`);
+        const r = parseRango(rango);
+        const filas = hojaDe(p, r.hoja);
+        const r1 = r.r1 ?? 0;
+        const r2 = r.r2 ?? filas.length - 1;
+        for (let y = r1; y <= r2 && y < filas.length; y++) {
+          const c2 = r.c2 ?? filas[y].length - 1;
+          for (let x = r.c1 ?? 0; x <= c2 && x < filas[y].length; x++) filas[y][x] = '';
+        }
+        // Recorta filas y celdas vacías del final, como hace Sheets al leer.
+        for (const f of filas) while (f.length && f[f.length - 1] === '') f.pop();
+        while (filas.length && filas[filas.length - 1].length === 0) filas.pop();
+      }),
+      hojas: envolver('sheets.hojas', async (id) => {
+        const p = planillas[id];
+        if (!p) throw new Error(`Requested entity was not found: ${id}`);
+        const out = {};
+        Object.keys(p.hojas).forEach((t, i) => { out[t] = p.hojaIds && t in p.hojaIds ? p.hojaIds[t] : i; });
+        return out;
+      }),
+      agregarHoja: envolver('sheets.agregarHoja', async (id, titulo) => {
+        const p = planillas[id];
+        if (!p) throw new Error(`Requested entity was not found: ${id}`);
+        if (p.hojas[titulo]) throw new Error(`A sheet with the name "${titulo}" already exists.`);
+        p.hojas[titulo] = [];
+        p.hojaIds = p.hojaIds || {};
+        p.hojaIds[titulo] = 100 + Object.keys(p.hojaIds).length;
+        return p.hojaIds[titulo];
       }),
       formatear: envolver('sheets.formatear', async (id, requests) => {
         const p = planillas[id];

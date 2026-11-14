@@ -4,16 +4,21 @@
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
-const { CARPETA_VEPS, CARPETA_AUTONOMOS, CARPETA_LOGS, WHATSAPP_URL, WHATSAPP_SESSION, WHATSAPP_MENSAJE, ARCHIVO_ERRORES } = require('./config');
-const { limpiarCuit } = require('./arca');
+const { DATA_DIR, CARPETA_VEPS, CARPETA_AUTONOMOS, CARPETA_LOGS, WHATSAPP_URL, WHATSAPP_SESSION, WHATSAPP_MENSAJE, ARCHIVO_ERRORES } = require('./config');
+const { limpiarCuit, nombrePdfVep } = require('./arca');
 const { registrarEnvioExitoso } = require('./audit');
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 const MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
 function obtenerMesActual() { const d = new Date(); return { mes: MESES[d.getMonth()], anio: d.getFullYear() }; }
-function armarMensaje(plantilla, nombre) {
-  const { mes, anio } = obtenerMesActual();
+// periodo 'MM/AAAA' (VEP atrasado): el mensaje nombra ese mes en lugar del actual.
+function mesDePeriodo(periodo) {
+  const [m, a] = String(periodo).split('/').map(Number);
+  return { mes: MESES[m - 1], anio: a };
+}
+function armarMensaje(plantilla, nombre, periodo = null) {
+  const { mes, anio } = periodo ? mesDePeriodo(periodo) : obtenerMesActual();
   return plantilla.replace(/\{nombre\}/g, nombre).replace(/\{mes\}/g, mes).replace(/\{anio\}/g, String(anio));
 }
 function registrarErrorWA(cuit, mensaje, log = console.log) {
@@ -106,13 +111,55 @@ async function clickSendFallback(page, log) {
   return false;
 }
 
-async function enviarVepACliente(page, cliente, rutaPdf, log = console.log) {
+// ── VEPs atrasados (VEP_<cuit>_MM-AAAA.pdf) ──────────────────────────
+// Cada PDF atrasado se manda una sola vez: se recuerda el archivo y su fecha de
+// modificación; si se vuelve a generar (fecha nueva), se manda de nuevo.
+const ARCHIVO_ATRASADOS_ENVIADOS = path.join(DATA_DIR, 'whatsapp_atrasados_enviados.json');
+
+function leerAtrasadosEnviados(archivo = ARCHIVO_ATRASADOS_ENVIADOS) {
+  try {
+    const d = JSON.parse(fs.readFileSync(archivo, 'utf8'));
+    return d && typeof d === 'object' && !Array.isArray(d) ? d : {};
+  } catch { return {}; }
+}
+
+function marcarAtrasadoEnviado(rutaPdf, archivo = ARCHIVO_ATRASADOS_ENVIADOS) {
+  try {
+    const d = leerAtrasadosEnviados(archivo);
+    d[path.basename(rutaPdf)] = fs.statSync(rutaPdf).mtimeMs;
+    const tmp = `${archivo}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(d, null, 2));
+    fs.renameSync(tmp, archivo);
+  } catch { /* no frenar el envío */ }
+}
+
+/** VEPs atrasados de un CUIT que todavía no se mandaron: [{ rutaPdf, periodo }] ordenados por mes. */
+function atrasadosPendientes(cuitLimpio, carpeta = CARPETA_VEPS, archivo = ARCHIVO_ATRASADOS_ENVIADOS) {
+  let nombres = [];
+  try { nombres = fs.readdirSync(carpeta); } catch { return []; }
+  const enviados = leerAtrasadosEnviados(archivo);
+  const prefijo = `VEP_${cuitLimpio}_`;
+  const out = [];
+  for (const n of nombres) {
+    if (!n.startsWith(prefijo)) continue;
+    const m = n.slice(prefijo.length).match(/^(\d{2})-(\d{4})\.pdf$/);
+    if (!m) continue;
+    const rutaPdf = path.join(carpeta, n);
+    let mtime = null;
+    try { mtime = fs.statSync(rutaPdf).mtimeMs; } catch { continue; }
+    if (enviados[n] === mtime) continue;
+    out.push({ rutaPdf, periodo: `${m[1]}/${m[2]}`, orden: Number(m[2]) * 12 + Number(m[1]) });
+  }
+  return out.sort((a, b) => a.orden - b.orden).map(({ rutaPdf, periodo }) => ({ rutaPdf, periodo }));
+}
+
+async function enviarVepACliente(page, cliente, rutaPdf, log = console.log, { periodo = null } = {}) {
   const cuit = String(cliente['CUIT'] || '').trim();
   const cuitLimpio = limpiarCuit(cuit);
   const nombre = String(cliente['Nombre'] || '').trim() || 'Cliente';
   const tel = normalizarTelefono(cliente['Teléfono']);
 
-  const nombreEsperado = `VEP_${cuitLimpio}.pdf`;
+  const nombreEsperado = nombrePdfVep(cuitLimpio, periodo);
   const nombreActual = path.basename(rutaPdf);
   if (nombreActual !== nombreEsperado) {
     registrarErrorWA(cuit, `SEGURIDAD: "${nombreActual}" != "${nombreEsperado}". ABORTANDO.`, log);
@@ -124,7 +171,7 @@ async function enviarVepACliente(page, cliente, rutaPdf, log = console.log) {
   log(`\n  -> ${nombre}`);
   log(`     CUIT     : ${cuit}`);
   log(`     Telefono : +${tel}`);
-  log(`     Archivo  : ${nombreActual}  (match OK)`);
+  log(`     Archivo  : ${nombreActual}  (match OK)${periodo ? `  [ATRASADO ${periodo}]` : ''}`);
 
   try {
     await page.goto(`${WHATSAPP_URL}/send?phone=${tel}`, { waitUntil: 'load', timeout: 60000 });
@@ -235,7 +282,7 @@ async function enviarVepACliente(page, cliente, rutaPdf, log = console.log) {
     // No buscamos la caja con selectores porque WhatsApp tiene 2 contenteditable
     // (la del chat principal y la del preview). El preview se abre con foco en
     // su propia caja, asi que tipeamos directo con keyboard.type
-    const mensaje = armarMensaje(WHATSAPP_MENSAJE, nombre);
+    const mensaje = armarMensaje(WHATSAPP_MENSAJE, nombre, periodo);
     log(`     Mensaje: "${mensaje}"`);
     try {
       // Pequena pausa para asegurar que el preview termine de tomar foco
@@ -304,7 +351,7 @@ async function enviarVepACliente(page, cliente, rutaPdf, log = console.log) {
 
     log(`     OK enviado a ${nombre}`);
     // Registrar en auditoría
-    registrarEnvioExitoso(cuit);
+    registrarEnvioExitoso(cuit, rutaPdf);
     return true;
   } catch (e) {
     registrarErrorWA(cuit, e.message || String(e), log);
@@ -313,25 +360,29 @@ async function enviarVepACliente(page, cliente, rutaPdf, log = console.log) {
 }
 
 async function enviarVepsPorWhatsapp(clientes, log = console.log) {
-  const resultados = { ok: [], error: [], saltados: [], sinTelefono: [], sinPdf: [] };
-  const aEnviar = [];
+  const resultados = { ok: [], error: [], saltados: [], sinTelefono: [], sinPdf: [], atrasados: [] };
+  const aEnviar = []; // [{ cliente, envios: [{ rutaPdf, periodo }] }]
 
   for (const c of clientes) {
     const cuit = String(c['CUIT'] || '').trim();
     if (c._saltar) { resultados.saltados.push(cuit); log(`  SALTADO (clave): ${c.Nombre || cuit}`); continue; }
     if (c._sinTelefono || !c['Teléfono']) { resultados.sinTelefono.push(cuit); log(`  SIN TELEFONO: ${c.Nombre || cuit}`); continue; }
     const cuitLimpio = limpiarCuit(cuit);
-    const rutaPdf = path.join(CARPETA_VEPS, `VEP_${cuitLimpio}.pdf`);
-    if (!fs.existsSync(rutaPdf)) {
+    const envios = [];
+    const rutaPdf = path.join(CARPETA_VEPS, nombrePdfVep(cuitLimpio));
+    if (fs.existsSync(rutaPdf)) envios.push({ rutaPdf, periodo: null });
+    envios.push(...atrasadosPendientes(cuitLimpio));
+    if (envios.length === 0) {
       resultados.sinPdf.push(cuit);
       log(`  SIN PDF: ${c.Nombre || cuit}`);
       continue;
     }
-    aEnviar.push(c);
+    aEnviar.push({ cliente: c, envios });
   }
 
   if (aEnviar.length === 0) { log('No hay clientes para enviar.'); return resultados; }
-  log(`\n  -> ${aEnviar.length} a enviar por WhatsApp\n`);
+  const totalAtrasados = aEnviar.reduce((n, x) => n + x.envios.filter((e) => e.periodo).length, 0);
+  log(`\n  -> ${aEnviar.length} a enviar por WhatsApp${totalAtrasados ? ` (incluye ${totalAtrasados} VEP(s) atrasado(s))` : ''}\n`);
 
   log('Abriendo WhatsApp Web maximizado... Si es la primera vez, escanea el QR.');
   // MAXIMIZADO: viewport null + --start-maximized para usar toda la pantalla
@@ -352,26 +403,31 @@ async function enviarVepsPorWhatsapp(clientes, log = console.log) {
     log('OK WhatsApp Web listo.\n');
   } catch { log('WARN: No se detecto la pantalla principal.'); }
 
-  for (const cliente of aEnviar) {
+  for (const { cliente, envios } of aEnviar) {
     const cuit = String(cliente['CUIT'] || '').trim();
-    const cuitLimpio = limpiarCuit(cuit);
-    const rutaPdf = path.join(CARPETA_VEPS, `VEP_${cuitLimpio}.pdf`);
-
-    // Recovery: si la pagina anterior quedo en mal estado, recrearla
-    try {
-      if (page.isClosed()) {
-        log('     ⚠ Pagina cerrada, abriendo una nueva...');
-        page = await context.newPage();
-        await page.goto(WHATSAPP_URL, { waitUntil: 'load', timeout: 60000 });
-        await sleep(3000);
+    let todoOk = true;
+    for (const { rutaPdf, periodo } of envios) {
+      // Recovery: si la pagina anterior quedo en mal estado, recrearla
+      try {
+        if (page.isClosed()) {
+          log('     ⚠ Pagina cerrada, abriendo una nueva...');
+          page = await context.newPage();
+          await page.goto(WHATSAPP_URL, { waitUntil: 'load', timeout: 60000 });
+          await sleep(3000);
+        }
+      } catch (eRec) {
+        log(`     Recovery fallo: ${eRec.message}`);
       }
-    } catch (eRec) {
-      log(`     Recovery fallo: ${eRec.message}`);
-    }
 
-    const ok = await enviarVepACliente(page, cliente, rutaPdf, log);
-    if (ok) resultados.ok.push(cuit); else resultados.error.push(cuit);
-    await sleep(3000);
+      const ok = await enviarVepACliente(page, cliente, rutaPdf, log, { periodo });
+      if (ok && periodo) {
+        marcarAtrasadoEnviado(rutaPdf);
+        resultados.atrasados.push(`${cuit} ${periodo}`);
+      }
+      if (!ok) todoOk = false;
+      await sleep(3000);
+    }
+    if (todoOk) resultados.ok.push(cuit); else resultados.error.push(cuit);
   }
   await context.close().catch(() => {});
   return resultados;
@@ -443,4 +499,7 @@ async function enviarVepsPorWhatsappAutonomos(clientes, log = console.log) {
   return resultados;
 }
 
-module.exports = { enviarVepsPorWhatsapp, enviarVepsPorWhatsappAutonomos, normalizarTelefono, armarMensaje };
+module.exports = {
+  enviarVepsPorWhatsapp, enviarVepsPorWhatsappAutonomos, normalizarTelefono, armarMensaje,
+  atrasadosPendientes, marcarAtrasadoEnviado,
+};
