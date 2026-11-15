@@ -5,51 +5,7 @@
 const fs = require('fs');
 const ExcelJS = require('exceljs');
 const { EXCEL_PATH, elegirExcel } = require('./config');
-
-function norm(s) {
-  return String(s || '')
-    .normalize('NFD').replace(/[̀-ͯ]/g, '')
-    .toLowerCase().trim();
-}
-
-const ALIAS = {
-  'contribuyente':   'Nombre',
-  'nombre':          'Nombre',
-  'cuit':            'CUIT',
-  'clave afip':      'Clave Fiscal',
-  'clave fiscal':    'Clave Fiscal',
-  'clave':           'Clave Fiscal',
-  'telefono':        'Teléfono',
-  'tel':             'Teléfono',
-  'metodo de pago':  'Método de Pago',
-  'metodo':          'Método de Pago',
-};
-
-function normalizarMetodoPago(valor = '') {
-  const texto = String(valor ?? '').trim();
-  if (!texto) return 'PagoMisCuentas';
-
-  const clave = texto
-    .normalize('NFD').replace(/[̀-ͯ]/g, '')
-    .replace(/\s+/g, ' ')
-    .toLowerCase();
-
-  const mapa = {
-    'qr': 'QR',
-    'pagar': 'Pagar',
-    'pagomiscuentas': 'PagoMisCuentas',
-    'pago mis cuentas': 'PagoMisCuentas',
-    'mis cuentas': 'PagoMisCuentas',
-    'banelco': 'PagoMisCuentas',
-    'interbanking': 'Interbanking',
-    'inter banking': 'Interbanking',
-    'n group': 'XN Group',
-    'xn group': 'XN Group',
-    'xngroup': 'XN Group',
-  };
-
-  return mapa[clave] || texto;
-}
+const { mapearEncabezados, armarCliente, normalizarMetodoPago } = require('./formatoClientes');
 
 function esRojo(color) {
   if (!color) return false;
@@ -70,6 +26,17 @@ function esRojo(color) {
   return r >= 180 && g <= 80 && b <= 80;
 }
 
+// Convierte el valor de una celda de exceljs a texto recortado.
+function valorCelda(cell) {
+  const v = cell.value;
+  if (v && typeof v === 'object') {
+    if ('text' in v) return String(v.text || '').trim();
+    if ('richText' in v) return v.richText.map(t => t.text).join('').trim();
+    if ('result' in v) return String(v.result ?? '').trim();
+  }
+  return String(v ?? '').trim();
+}
+
 async function leerClientes(rutaExcel = EXCEL_PATH) {
   if (!fs.existsSync(rutaExcel)) {
     throw new Error(`No se encontro el archivo Excel en: ${rutaExcel}`);
@@ -79,64 +46,30 @@ async function leerClientes(rutaExcel = EXCEL_PATH) {
   const ws = wb.worksheets[0];
   if (!ws) throw new Error('El Excel no tiene hojas.');
 
-  const idx = {};
-  ws.getRow(1).eachCell((cell, colNumber) => {
-    const key = ALIAS[norm(cell.value)];
-    if (key && !(key in idx)) idx[key] = colNumber;
+  const encabezados = [];
+  ws.getRow(1).eachCell({ includeEmpty: true }, (cell, colNumber) => {
+    encabezados[colNumber - 1] = cell.value;
   });
-
-  for (const req of ['CUIT', 'Clave Fiscal']) {
-    if (!idx[req]) {
-      throw new Error(`No se encontro la columna "${req}". Encabezados: ${ws.getRow(1).values.filter(Boolean).join(', ')}`);
-    }
-  }
+  const { idx } = mapearEncabezados(Array.from(encabezados, v => (v == null ? '' : v)));
 
   const clientes = [];
   ws.eachRow({ includeEmpty: false }, (row, rowNumber) => {
     if (rowNumber === 1) return;
     const get = (campo) => {
-      if (!idx[campo]) return '';
-      const cell = row.getCell(idx[campo]);
-      const v = cell.value;
-      if (v && typeof v === 'object') {
-        if ('text' in v) return String(v.text || '').trim();
-        if ('richText' in v) return v.richText.map(t => t.text).join('').trim();
-        if ('result' in v) return String(v.result ?? '').trim();
-      }
-      return String(v ?? '').trim();
+      if (!(campo in idx)) return '';
+      const cell = row.getCell(idx[campo] + 1);
+      return valorCelda(cell);
     };
-    const nombre = get('Nombre');
-    const cuit = get('CUIT');
-    const clave = get('Clave Fiscal');
-    const telefono = get('Teléfono');
-    const metodo = normalizarMetodoPago(get('Método de Pago'));
-    if (!nombre && !cuit && !clave && !telefono) return;
+    const valores = {};
+    for (const campo of Object.keys(idx)) valores[campo] = get(campo);
 
-    // Saltar filas que son otra cabecera o descriptivas:
-    // un CUIT real tiene 8+ digitos numericos.
-    const cuitDigitos = cuit.replace(/\D/g, '');
-    if (cuitDigitos.length < 8) return;
-
-    let claveRoja = false;
-    if (idx['Clave Fiscal']) {
-      const cellClave = row.getCell(idx['Clave Fiscal']);
-      claveRoja = esRojo(cellClave.font && cellClave.font.color);
+    if ('Clave Fiscal' in idx) {
+      const cellClave = row.getCell(idx['Clave Fiscal'] + 1);
+      valores._claveRoja = esRojo(cellClave.font && cellClave.font.color);
     }
 
-    const razonesSaltar = [];
-    if (claveRoja) razonesSaltar.push('clave roja (pendiente de validar)');
-    if (!clave) razonesSaltar.push('clave vacia');
-    if (!cuit) razonesSaltar.push('CUIT vacio');
-
-    clientes.push({
-      Nombre: nombre, CUIT: cuit, 'Clave Fiscal': clave,
-      'Teléfono': telefono, 'Método de Pago': metodo,
-      _fila: rowNumber,
-      _claveRoja: claveRoja,
-      _saltar: razonesSaltar.length > 0,
-      _razonesSaltar: razonesSaltar,
-      _sinTelefono: !telefono,
-    });
+    const cliente = armarCliente(valores, rowNumber);
+    if (cliente) clientes.push(cliente);
   });
   return clientes;
 }
@@ -167,4 +100,4 @@ async function leerAutonomos() {
   return leerClientes(rutaAutonomos);
 }
 
-module.exports = { leerClientes, leerAutonomos, verificarDatos, normalizarMetodoPago };
+module.exports = { esRojo, valorCelda, leerClientes, leerAutonomos, verificarDatos, normalizarMetodoPago };

@@ -1,4 +1,4 @@
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, shell } = require('electron');
 const { PORT } = require('../src/config');
 const { startServer } = require('../src/server');
 
@@ -17,6 +17,12 @@ function createWindow() {
       contextIsolation: false,
       nodeIntegration: true,
     },
+  });
+
+  // Los enlaces con target=_blank (p. ej. "Abrir planilla") van al navegador del sistema.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
   });
 
   const appUrl = `http://localhost:${PORT}`;

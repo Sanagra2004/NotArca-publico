@@ -5,6 +5,7 @@
   "main": "electron/main.js",
   "scripts": {
     "start": "node src/server.js",
+    "test": "node --test",
     "veps": "node src/run_veps.js",
     "whatsapp": "node src/run_whatsapp.js",
     "desktop": "electron .",
@@ -44,6 +45,7 @@
     "electron-builder": "^24.13.1",
     "exceljs": "^4.4.0",
     "express": "^4.19.2",
+    "googleapis": "^189.0.0",
     "open": "^8.4.2",
     "playwright": "^1.44.0",
     "xlsx": "^0.18.5"

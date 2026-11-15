@@ -3,7 +3,13 @@
 // El sitio cambia de forma (SPA en pestana nueva, formulario clasico, etc.)
 // por lo que se prueban varias estrategias en cascada hasta que una funcione.
 
+const fs = require('fs');
+const path = require('path');
+
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+// Tope de espera para que ARCA termine de dibujar los medios de pago.
+const ESPERA_MEDIOS_MS = 15000;
 
 const METODOS_ID = { 'QR': '0', 'Pagar': '1001', 'PagoMisCuentas': '1002', 'Interbanking': '1003', 'XN Group': '1005' };
 const METODO_INDEX = { 'QR': 0, 'Pagar': 1, 'PagoMisCuentas': 2, 'Interbanking': 3, 'XN Group': 4 };
@@ -31,10 +37,55 @@ function esPaginaDePagos(pagina) {
 // (el sitio a veces abre la SPA en una pestana nueva) y las estrategias
 // de click en cascada usadas para seleccionar el medio de pago.
 class SelectorMetodoPago {
-  constructor(ccmaInicial, log = console.log) {
+  constructor(ccmaInicial, log = console.log, opciones = {}) {
     this.pagina = ccmaInicial;
     this.log = log;
     this.dialogAceptado = false;
+    // Carpeta donde guardar captura + HTML cuando falla la seleccion automatica.
+    this.carpetaDiagnostico = opciones.carpetaDiagnostico || null;
+    this.etiqueta = opciones.etiqueta || 'cliente';
+  }
+
+  // Espera (con tope) a que la pagina muestre el medio de pago buscado o,
+  // en el formulario clasico, los input[type=image]. Reemplaza el sleep fijo:
+  // si ARCA tarda en dibujar las tarjetas, las estrategias no corren a ciegas.
+  async esperarMediosDePago(textos, timeoutMs = ESPERA_MEDIOS_MS) {
+    const t0 = Date.now();
+    while (Date.now() - t0 < timeoutMs) {
+      for (const marco of await this.contextosPago()) {
+        try {
+          if (await marco.locator('input[type="image"]').first()
+            .isVisible({ timeout: 100 }).catch(() => false)) return Date.now() - t0;
+          for (const t of textos) {
+            if (await marco.getByText(t, { exact: false }).first()
+              .isVisible({ timeout: 100 }).catch(() => false)) return Date.now() - t0;
+          }
+        } catch {}
+      }
+      await sleep(300);
+    }
+    return null;
+  }
+
+  // Guarda captura y HTML (de cada frame) de la pagina de pagos para poder
+  // diagnosticar por que fallo la seleccion automatica. Nunca corta la corrida.
+  async guardarDiagnostico() {
+    if (!this.carpetaDiagnostico) return;
+    try {
+      fs.mkdirSync(this.carpetaDiagnostico, { recursive: true });
+      const sello = new Date().toISOString().replace(/[:.]/g, '-');
+      const base = path.join(this.carpetaDiagnostico, `metodo_pago_${this.etiqueta}_${sello}`);
+      await this.pagina.screenshot({ path: `${base}.png`, fullPage: true }).catch(() => {});
+      const partes = [];
+      for (const marco of this.pagina.frames()) {
+        const html = await marco.content().catch(() => '');
+        partes.push(`<!-- FRAME: ${marco.url()} -->\n${html}`);
+      }
+      fs.writeFileSync(`${base}.html`, partes.join('\n\n'), 'utf8');
+      this.log(`  [7/7] 📸 Diagnóstico guardado: ${base}.png / .html`);
+    } catch (e) {
+      this.log(`  [7/7] No se pudo guardar el diagnóstico: ${e.message}`);
+    }
   }
 
   async contextosPago() {
@@ -416,8 +467,13 @@ class SelectorMetodoPago {
     const textosPW = TEXTOS_PLAYWRIGHT[metodo] || [metodo];
     const aliases = (ALIAS_METODO[metodo] || [metodo.toLowerCase()]).map(s => s.toLowerCase());
 
-    // Esperar a que los metodos esten cargados
-    await sleep(1000);
+    // Esperar a que los metodos esten dibujados (en vez de un sleep fijo).
+    const demora = await this.esperarMediosDePago(textosPW);
+    if (demora === null) {
+      this.log(`  [7/7] ⚠ Los medios de pago no aparecieron en ${ESPERA_MEDIOS_MS / 1000}s, intento igual...`);
+    } else {
+      this.log(`  [7/7] Medios de pago visibles (${(demora / 1000).toFixed(1)}s)`);
+    }
 
     const estrategias = [
       () => this._estrategiaFormularioClasico(idBoton, aliases, metodo),
@@ -425,6 +481,7 @@ class SelectorMetodoPago {
       () => this._estrategiaPorPosicion(idxBoton),
       () => this._estrategiaJsScan(idBoton, aliases),
       () => this._estrategiaReintento(idBoton, aliases),
+      async () => { await this.guardarDiagnostico(); return { ok: false }; },
       () => this._estrategiaManual(metodo),
     ];
 

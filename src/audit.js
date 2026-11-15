@@ -97,17 +97,19 @@ function cerrarSesionDescarga(sesionId, resumen) {
  * Registra el envío exitoso de un VEP a un cliente
  * Busca la descarga correspondiente y marca como enviada
  */
-function registrarEnvioExitoso(cuit) {
+function registrarEnvioExitoso(cuit, rutaPdf = null) {
   const audit = cargarAudit();
   const cuitNorm = String(cuit).trim();
+  // Con rutaPdf se marca esa descarga puntual (un cliente puede tener VEPs atrasados además del mes).
+  const coincide = (d) => d.cuit === cuitNorm && (!rutaPdf || !d.rutaPdf || d.rutaPdf === rutaPdf);
 
   // Buscar la descarga mas reciente de este CUIT
   for (let i = audit.sesiones.length - 1; i >= 0; i--) {
     const sesion = audit.sesiones[i];
     if (sesion.tipo !== 'descarga') continue;
 
-    const descarga = sesion.descargas.find(d => d.cuit === cuitNorm);
-    if (descarga && !descarga.enviada) {
+    const descarga = sesion.descargas.find(d => coincide(d) && !d.enviada);
+    if (descarga) {
       descarga.enviada = new Date().toISOString();
       guardarAudit(audit);
       return;

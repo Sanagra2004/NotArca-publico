@@ -150,6 +150,13 @@ El teléfono puede ir con o sin `+`, con o sin `54`/`549`. El módulo de WhatsAp
 - Cada descarga o envío genera un resumen con cada CUIT agrupado por resultado en `logs/resumen_*.txt`.
 - Los selectores de WhatsApp Web cambian seguido. Si rompe algún botón, hay fallbacks en `src/whatsapp.js` (`btnAdjuntar`, `btnEnviar`, etc.) — son los lugares más probables para ajustar.
 
+## Google Sheets y Drive
+
+NotArca puede guardar los clientes en una planilla de Google Sheets (editable desde el celular) y subir los PDFs a Google Drive. Configuración paso a paso, pensada para no técnicos: [docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md).
+
+- Correr NotArca desde **un equipo a la vez**.
+- `clientes_cache.json` (en la carpeta de datos) es la copia local de la planilla y contiene las **claves fiscales**, igual que el Excel: cuidala igual.
+
 ## Equivalencias con la versión Python
 
 | Python (original)           | JavaScript (esta versión)        |

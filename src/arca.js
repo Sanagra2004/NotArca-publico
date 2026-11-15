@@ -4,9 +4,12 @@
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
-const { URL_ARCA, CARPETA_VEPS, ARCHIVO_ERRORES } = require('./config');
+const { URL_ARCA, CARPETA_VEPS, CARPETA_LOGS, ARCHIVO_ERRORES } = require('./config');
+
+const soloDigitosCuit = (cuit) => String(cuit || '').replace(/\D/g, '') || 'sin-cuit';
 const { normalizarMetodoPago } = require('./excel');
-const { crearMensajeDeuda } = require('./deuda');
+const { esClaveEquivocada } = require('./arcaLogin');
+const { crearMensajeDeuda, periodosAdeudados } = require('./deuda');
 const { iniciarSesionDescarga, registrarDescargaExitosa, cerrarSesionDescarga } = require('./audit');
 const { buscarObligacionesDelPeriodo } = require('./arcaObligaciones');
 const { SelectorMetodoPago } = require('./arcaMetodoPago');
@@ -18,6 +21,27 @@ const YA_PAGO = Symbol('YA_PAGO');
 const CAMBIO_CLAVE = Symbol('CAMBIO_CLAVE');
 const CLAVE_EQUIVOCADA = Symbol('CLAVE_EQUIVOCADA');
 const METODO_NO_ENCONTRADO = Symbol('METODO_NO_ENCONTRADO');
+
+// Clasifica el valor devuelto por procesarCliente en una etiqueta de resultado.
+function clasificarResultado(ruta) {
+  if (ruta === YA_PAGO) return 'yaPago';
+  if (ruta === CAMBIO_CLAVE) return 'cambioClave';
+  if (ruta === CLAVE_EQUIVOCADA) return 'claveEquivocada';
+  if (ruta === METODO_NO_ENCONTRADO) return 'metodoNoEncontrado';
+  if (ruta && ruta.tipo === 'error') return 'error';
+  if (ruta && typeof ruta === 'string') return 'ok';
+  return 'error';
+}
+
+// Avisa al hook onResultado (si hay); un fallo del hook se loguea y no corta la corrida.
+async function notificarResultado(hooks, datos, log = console.log) {
+  if (!hooks || typeof hooks.onResultado !== 'function') return;
+  try {
+    await hooks.onResultado(datos);
+  } catch (e) {
+    log(`  ⚠ Error en hook: ${e.message}`);
+  }
+}
 
 function registrarError(cuit, mensaje, log = console.log) {
   fs.appendFileSync(ARCHIVO_ERRORES, `[CUIT: ${cuit}] ${mensaje}\n`, 'utf-8');
@@ -51,7 +75,25 @@ function archivarPDFsViejos(log = console.log) {
   log(`\n  📦 ${movidos} PDF(s) del periodo anterior movidos a: ${dest}\n`);
 }
 
-async function procesarCliente(page, cliente, headlessContext, log = console.log) {
+// Nombre local del PDF: VEP_<cuit>.pdf (mes actual) o VEP_<cuit>_MM-AAAA.pdf (mes atrasado).
+function nombrePdfVep(cuitLogin, periodoAtrasado = null) {
+  return periodoAtrasado
+    ? `VEP_${cuitLogin}_${periodoAtrasado.replace('/', '-')}.pdf`
+    : `VEP_${cuitLogin}.pdf`;
+}
+
+function periodoDeHoy() {
+  const d = new Date();
+  return String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear();
+}
+
+/**
+ * opciones.periodo: 'MM/AAAA' a tildar (por defecto, el mes actual). Si es otro mes,
+ *   el PDF se guarda como VEP_<cuit>_MM-AAAA.pdf.
+ * opciones.info: objeto que se completa con info.deudas = ['MM/AAAA', ...] (meses
+ *   anteriores adeudados) cuando se pudo leer el estado de cuenta; si no, queda sin definir.
+ */
+async function procesarCliente(page, cliente, headlessContext, log = console.log, opciones = {}) {
   const cuit = String(cliente['CUIT'] || '').trim();
   const clave = String(cliente['Clave Fiscal'] || '').trim();
   const nombre = String(cliente['Nombre'] || '').trim();
@@ -60,6 +102,11 @@ async function procesarCliente(page, cliente, headlessContext, log = console.log
 
   const sep = '-'.repeat(50);
   log(`\n${sep}\n  Procesando: ${nombre} | CUIT: ${cuit}\n${sep}`);
+
+  const periodoActual = periodoDeHoy();
+  const periodoObjetivo = opciones.periodo || periodoActual;
+  const esAtrasado = periodoObjetivo !== periodoActual;
+  const info = opciones.info || {};
 
   let mono = null, ccma = null, vepPage = null;
   // (ccma puede reasignarse si la SPA abre nueva pestana)
@@ -90,7 +137,7 @@ async function procesarCliente(page, cliente, headlessContext, log = console.log
         log(`  [1/7] ⚠ AFIP pide cambio de clave.`);
         return CAMBIO_CLAVE;
       }
-      if (/clave|contraseña|incorrect/i.test(errorMsg)) {
+      if (esClaveEquivocada(errorMsg)) {
         log(`  [1/7] ❌ Contraseña equivocada.`);
         return CLAVE_EQUIVOCADA;
       }
@@ -153,6 +200,7 @@ async function procesarCliente(page, cliente, headlessContext, log = console.log
     }
     if (!tieneVolante) {
       log('  [6/7] Sin "VOLANTE DE PAGO" → cliente ya esta al dia. Saltando.');
+      if (!esAtrasado) info.deudas = [];
       return YA_PAGO;
     }
     await ccma.click("input[value='VOLANTE DE PAGO']");
@@ -169,18 +217,21 @@ async function procesarCliente(page, cliente, headlessContext, log = console.log
       }
     } catch {}
 
-    const fechaHoy = new Date();
-    const periodoActual = String(fechaHoy.getMonth()+1).padStart(2,'0') + '/' + fechaHoy.getFullYear();
-    log(`  [6/7] Buscando obligaciones del periodo actual ${periodoActual}...`);
+    log(esAtrasado
+      ? `  [6/7] Buscando obligaciones del periodo ATRASADO ${periodoObjetivo}...`
+      : `  [6/7] Buscando obligaciones del periodo actual ${periodoActual}...`);
 
-    let tildados = await buscarObligacionesDelPeriodo(ccma, periodoActual, log);
+    let tildados = await buscarObligacionesDelPeriodo(ccma, periodoObjetivo, log);
 
-    if (!tildados.encontroSeccion || tildados.count === 0) {
+    if (!tildados.encontroSeccion) {
       log('  [6/7] Sin obligaciones de Monotributo cargadas → cliente ya está al día. Saltando.');
       return YA_PAGO;
     }
 
-    if (tildados.deudasAnteriores && tildados.deudasAnteriores.length > 0) {
+    // Meses anteriores adeudados (se anotan en la hoja Deudas aunque el mes actual ya esté pago).
+    if (!esAtrasado) info.deudas = periodosAdeudados(tildados.deudasAnteriores || [], periodoActual);
+
+    if (!esAtrasado && tildados.deudasAnteriores && tildados.deudasAnteriores.length > 0) {
       log(`  [DEBEN] ⚠ El cliente adeuda ${tildados.deudasAnteriores.length} periodo(s) anterior(es). Guardando reporte...`);
       const dirDeben = path.join(path.dirname(CARPETA_VEPS), 'DEBEN');
       if (!fs.existsSync(dirDeben)) fs.mkdirSync(dirDeben, { recursive: true });
@@ -196,10 +247,10 @@ async function procesarCliente(page, cliente, headlessContext, log = console.log
     }
 
     if (tildados.count === 0) {
-      log(`  [6/7] No hay obligaciones del ${periodoActual} → cliente ya pago el mes. Saltando.`);
+      log(`  [6/7] No hay obligaciones del ${periodoObjetivo} → ese mes ya está pago. Saltando.`);
       return YA_PAGO;
     }
-    log(`  [6/7] ${tildados.count} obligaciones del ${periodoActual} tildadas`);
+    log(`  [6/7] ${tildados.count} obligaciones del ${periodoObjetivo} tildadas`);
     tildados.detalle.forEach(d => log(`         - ${d}`));
     await sleep(2000);
 
@@ -252,7 +303,10 @@ async function procesarCliente(page, cliente, headlessContext, log = console.log
     await sleep(1000);
 
     // ── Seleccion del medio de pago (cascada de estrategias) ──
-    const selectorMetodoPago = new SelectorMetodoPago(ccma, log);
+    const selectorMetodoPago = new SelectorMetodoPago(ccma, log, {
+      carpetaDiagnostico: CARPETA_LOGS,
+      etiqueta: soloDigitosCuit(cuit),
+    });
     const resultadoMetodo = await selectorMetodoPago.seleccionar(metodo);
     ccma = resultadoMetodo.pagina;
     if (!resultadoMetodo.ok) {
@@ -276,7 +330,7 @@ async function procesarCliente(page, cliente, headlessContext, log = console.log
     }
     if (!verDetalleSel) throw new Error('No se encontro el boton "Ver Detalle"');
 
-    const rutaPdf = path.join(CARPETA_VEPS, `VEP_${cuitLogin}.pdf`);
+    const rutaPdf = path.join(CARPETA_VEPS, nombrePdfVep(cuitLogin, esAtrasado ? periodoObjetivo : null));
     try {
       const [vp] = await Promise.all([
         ccma.context().waitForEvent('page', { timeout: 10000 }),
@@ -318,8 +372,8 @@ async function procesarCliente(page, cliente, headlessContext, log = console.log
   }
 }
 
-async function automatizarVeps(clientes, log = console.log) {
-  const resultados = { ok: [], error: [], saltados: [], yaPago: [], cambioClave: [], claveEquivocada: [], metodoNoEncontrado: [], pdfs: {}, detalle: {} };
+async function automatizarVeps(clientes, log = console.log, hooks = {}) {
+  const resultados = { ok: [], error: [], saltados: [], yaPago: [], cambioClave: [], claveEquivocada: [], metodoNoEncontrado: [], pdfs: {}, detalle: {}, deudas: {} };
 
   // Archivar PDFs del periodo anterior (asi no se mezclan meses)
   archivarPDFsViejos(log);
@@ -357,40 +411,47 @@ async function automatizarVeps(clientes, log = console.log) {
       const cuit = String(cliente['CUIT'] || '').trim();
       const nombre = String(cliente['Nombre'] || '').trim() || cuit;
       let ruta;
+      const info = {};
       try {
-        ruta = await procesarCliente(page, cliente, headlessContext, log);
+        ruta = await procesarCliente(page, cliente, headlessContext, log, { info });
       } catch (eCliente) {
         // Cualquier excepcion no atrapada dentro de procesarCliente: registrar y seguir
         log(`  ⚠ Excepcion no atrapada en ${nombre}: ${eCliente.message}`);
         registrarError(cuit, `Excepcion no atrapada: ${eCliente.message}`, log);
         resultados.error.push(cuit);
         resultados.detalle[cuit] = { nombre, motivo: `Crash: ${eCliente.message.slice(0, 100)}` };
+        await notificarResultado(hooks, { cliente, resultado: 'error' }, log);
         await sleep(2000);
         continue;
       }
-      if (ruta === YA_PAGO) {
+      const resultado = clasificarResultado(ruta);
+      if (resultado === 'yaPago') {
         resultados.yaPago.push(cuit);
         resultados.detalle[cuit] = { nombre, motivo: 'Ya al día (no tiene obligaciones del mes)' };
-      } else if (ruta === CAMBIO_CLAVE) {
+      } else if (resultado === 'cambioClave') {
         resultados.cambioClave.push(cuit);
         resultados.detalle[cuit] = { nombre, motivo: '⚠ AFIP pide cambiar la clave fiscal - actualizar en Excel' };
-      } else if (ruta === CLAVE_EQUIVOCADA) {
+      } else if (resultado === 'claveEquivocada') {
         resultados.claveEquivocada.push(cuit);
         resultados.detalle[cuit] = { nombre, motivo: '❌ Contraseña equivocada - actualizar en Excel' };
-      } else if (ruta === METODO_NO_ENCONTRADO) {
+      } else if (resultado === 'metodoNoEncontrado') {
         resultados.metodoNoEncontrado.push(cuit);
         resultados.detalle[cuit] = { nombre, motivo: 'No se encontró el botón del método de pago en la página' };
-      } else if (ruta && ruta.tipo === 'error') {
-        resultados.error.push(cuit);
-        resultados.detalle[cuit] = { nombre, motivo: ruta.mensaje };
-      } else if (ruta) {
+      } else if (resultado === 'ok') {
         resultados.ok.push(cuit);
         resultados.pdfs[cuit] = ruta;
         registrarDescargaExitosa(sesionId, cuit, ruta);
+      } else if (ruta && ruta.tipo === 'error') {
+        resultados.error.push(cuit);
+        resultados.detalle[cuit] = { nombre, motivo: ruta.mensaje };
       } else {
         resultados.error.push(cuit);
         resultados.detalle[cuit] = { nombre, motivo: 'Error genérico (ver logs/errores.txt para detalle)' };
       }
+      if (info.deudas && info.deudas.length) {
+        resultados.deudas[cuit] = { nombre, periodos: info.deudas };
+      }
+      await notificarResultado(hooks, { cliente, resultado, ruta: resultado === 'ok' ? ruta : undefined, deudas: info.deudas }, log);
       await sleep(2000);
     }
   } finally {
@@ -413,6 +474,81 @@ async function automatizarVeps(clientes, log = console.log) {
   imprimirResumenCategorizado(resultados, log);
 
   return resultados;
+}
+
+/**
+ * Segunda pasada: genera un VEP por cada mes atrasado pedido.
+ * pedidos: [{ cliente, periodo: 'MM/AAAA' }]. No archiva los PDFs del mes actual.
+ * Devuelve { items: [{ cuit, nombre, periodo, resultado, ruta?, motivo? }] }.
+ */
+async function automatizarVepsAtrasados(pedidos, log = console.log, hooks = {}) {
+  const items = [];
+  const aProcesar = [];
+  for (const p of pedidos || []) {
+    const cuit = String(p.cliente['CUIT'] || '').trim();
+    const nombre = String(p.cliente['Nombre'] || '').trim() || cuit;
+    if (p.cliente._saltar) {
+      const razon = (p.cliente._razonesSaltar || []).join(', ') || 'sin razon';
+      log(`  SALTADO: ${nombre} ${p.periodo} (${razon})`);
+      items.push({ cuit, nombre, periodo: p.periodo, resultado: 'saltado', motivo: `Saltado: ${razon}` });
+      await notificarResultado(hooks, { cliente: p.cliente, resultado: 'saltado', periodo: p.periodo }, log);
+    } else {
+      aProcesar.push(p);
+    }
+  }
+  if (aProcesar.length === 0) { log('No hay meses atrasados para generar.'); return { items }; }
+  log(`\n  -> ${aProcesar.length} VEP(s) atrasado(s) a generar\n`);
+
+  const sesionId = iniciarSesionDescarga();
+  const browser = await chromium.launch({ headless: false, args: ['--disable-popup-blocking'] });
+  const context = await browser.newContext({ acceptDownloads: true, javaScriptEnabled: true });
+  const page = await context.newPage();
+  page.setDefaultTimeout(20000);
+  const headlessBrowser = await chromium.launch({ headless: false });
+  const headlessContext = await headlessBrowser.newContext();
+
+  try {
+    for (const { cliente, periodo } of aProcesar) {
+      const cuit = String(cliente['CUIT'] || '').trim();
+      const nombre = String(cliente['Nombre'] || '').trim() || cuit;
+      log(`\n  📅 ${nombre} — mes atrasado ${periodo}`);
+      let ruta;
+      try {
+        ruta = await procesarCliente(page, cliente, headlessContext, log, { periodo });
+      } catch (e) {
+        registrarError(cuit, `Excepcion no atrapada (${periodo}): ${e.message}`, log);
+        ruta = { tipo: 'error', mensaje: e.message };
+      }
+      const resultado = clasificarResultado(ruta);
+      const item = { cuit, nombre, periodo, resultado };
+      if (resultado === 'ok') {
+        item.ruta = ruta;
+        registrarDescargaExitosa(sesionId, cuit, ruta);
+      } else if (ruta && ruta.tipo === 'error') {
+        item.motivo = ruta.mensaje;
+      }
+      items.push(item);
+      await notificarResultado(hooks, {
+        cliente, resultado, periodo, ruta: resultado === 'ok' ? ruta : undefined, mensaje: item.motivo,
+      }, log);
+      await sleep(2000);
+    }
+  } finally {
+    await headlessBrowser.close().catch(() => {});
+    await browser.close().catch(() => {});
+  }
+
+  const cuenta = (r) => items.filter((i) => i.resultado === r).length;
+  cerrarSesionDescarga(sesionId, {
+    total: aProcesar.length,
+    exitosos: cuenta('ok'),
+    yaPago: cuenta('yaPago'),
+    cambioClave: cuenta('cambioClave'),
+    metodoNoEncontrado: cuenta('metodoNoEncontrado'),
+    errores: cuenta('error'),
+    detalle: {},
+  });
+  return { items };
 }
 
 function imprimirResumenCategorizado(r, log) {
@@ -467,6 +603,12 @@ function imprimirResumenCategorizado(r, log) {
     });
   }
 
+  const conDeuda = Object.entries(r.deudas || {});
+  if (conDeuda.length > 0) {
+    log(`\n  📅 DEBEN MESES ANTERIORES - anotados en la hoja "Deudas" (${conDeuda.length}):`);
+    conDeuda.forEach(([cuit, d]) => log(`     • ${d.nombre} (${cuit}): ${d.periodos.join(', ')}`));
+  }
+
   if (r.error.length > 0) {
     log(`\n  ❌ ERROR GENERICO - ver logs/errores.txt (${r.error.length}):`);
     r.error.forEach(cuit => {
@@ -478,4 +620,8 @@ function imprimirResumenCategorizado(r, log) {
   log(`\n${sep}\n`);
 }
 
-module.exports = { automatizarVeps, procesarCliente, limpiarCuit };
+module.exports = {
+  automatizarVeps, automatizarVepsAtrasados, procesarCliente, limpiarCuit, clasificarResultado, notificarResultado,
+  nombrePdfVep,
+  _simbolos: { YA_PAGO, CAMBIO_CLAVE, CLAVE_EQUIVOCADA, METODO_NO_ENCONTRADO },
+};
