@@ -323,6 +323,64 @@
                                 font-size: 10px; font-weight: 800; color: #2563eb; }
     .eyebrow { color: #93c5fd; margin-bottom: 9px; }
     .section-kicker { margin-bottom: 7px; }
+    /* ── Panel de trabajo (monotributo / autónomos) ── */
+    header { position: sticky; top: 0; z-index: 50; }
+    .header-tools { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+    main { display: block; max-width: 1360px; }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
+    .col-main, .col-side { display: grid; gap: 20px; min-width: 0; }
+    .col-side { position: sticky; top: 92px; }
+    .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 6px; }
+    .card-head h2 { margin: 0; }
+    .hint { margin: 0 0 14px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+    .origen { font-size: 12px; color: var(--muted); margin-top: 2px; min-height: 16px; }
+    .clientes-card #clientesArea { overflow-x: auto; }
+
+    .pipeline { list-style: none; margin: 0 0 10px; padding: 0 0 0 22px; display: grid; gap: 10px; position: relative; }
+    .pipeline::before { content: ""; position: absolute; left: 6px; top: 22px; bottom: 22px; width: 2px;
+                        background: var(--border); }
+    .pipeline li { position: relative; }
+    .pipeline li::before { content: ""; position: absolute; left: -21px; top: 50%; width: 12px; height: 12px; margin-top: -6px;
+                           border-radius: 99px; background: var(--panel); border: 2px solid var(--primary); }
+    .pipeline li:nth-child(2)::before { border-color: var(--green); }
+    .pipeline button, .btn-wide { width: 100%; }
+    .actions-card .status { margin-top: 10px; }
+    .btn-primary { color: #fff; } .btn-green { color: #fff; } .btn-yellow { color: #1f1500; }
+    :focus-visible { outline: 3px solid rgba(37,99,235,.45); outline-offset: 2px; }
+
+    .atrasados-box { margin-top: 16px; padding: 0; border: 1px solid var(--border); border-style: solid; border-radius: 10px; }
+    .atrasados-box summary { cursor: pointer; padding: 11px 14px; font-weight: 600; font-size: 13px; list-style-position: inside; }
+    .atrasados-box[open] summary { border-bottom: 1px solid var(--border); }
+    .atrasados-box p { margin: 12px 14px; font-size: 12.5px; color: var(--muted); line-height: 1.55; }
+    .atrasados-box .btn-wide { margin: 0 14px 14px; width: calc(100% - 28px); }
+
+    .google-card { padding: 16px 18px; }
+    .google-estado { margin: 0 0 8px; font-size: 13px; }
+    .google-drive { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
+    .google-card .actions button { padding: 9px 14px; font-size: 13px; }
+    .google-card .hidden { display: none; }
+
+    .results-card { padding: 0; overflow: hidden; }
+    .tabs { display: flex; gap: 2px; padding: 8px 10px 0; border-bottom: 1px solid var(--border);
+            background: var(--panel-2); overflow-x: auto; }
+    .tab { background: transparent; color: var(--muted); border-radius: 8px 8px 0 0; padding: 10px 16px;
+           font-size: 13px; white-space: nowrap; border-bottom: 2px solid transparent; }
+    .tab:hover:not(:disabled) { color: var(--text); opacity: 1; }
+    .tab.active { color: var(--primary); background: var(--panel); border-bottom-color: var(--primary); }
+    .tab-pane { display: none; padding: 18px 22px 22px; }
+    .tab-pane.active { display: block; }
+    .pane-actions { margin-top: 12px; }
+    .pane-actions button { flex: 0 0 auto; }
+    .search-input { padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel-2);
+                    color: var(--text); width: 100%; max-width: 280px; margin-bottom: 12px; font: inherit; font-size: 13px; }
+    .logs { height: 320px; }
+    .run-summary.visible + .audit-empty { display: none; }
+
+    @media (max-width: 980px) {
+      .workspace { grid-template-columns: 1fr; }
+      .col-side { position: static; order: -1; }
+    }
+
     @media (max-width: 800px) {
       main { grid-template-columns: 1fr; }
       .full, .hero { grid-column: 1; }
@@ -490,119 +548,124 @@
   </div>
 
   <header id="appHeader" class="hidden">
-    <h1>Panel de Automatización VEPs</h1>
+    <h1>Panel de VEPs</h1>
     <span class="badge">ARCA + WhatsApp</span>
-    <div style="margin-left: auto; display: flex; gap: 8px; align-items: center;">
-      <span style="color: var(--muted); font-size: 13px;">Tipo:</span>
-      <button id="btnToggleTipo" class="btn-ghost" style="padding: 6px 12px; font-size: 12px;">
+    <div class="header-tools">
+      <button id="btnToggleTipo" class="btn-ghost btn-mini" type="button" title="Cambiar tipo de contribuyente">
         📋 Monotributistas
       </button>
-      <button id="btnBackHome" class="btn-ghost back-home" type="button" title="Volver al inicio">⌂ Inicio</button>
+      <button id="btnBackHome" class="btn-ghost btn-mini back-home" type="button" title="Volver al inicio">⌂ Inicio</button>
     </div>
   </header>
 
   <main id="appMain" class="hidden">
-    <section class="hero">
-      <div class="eyebrow">Gestión profesional de obligaciones</div>
-      <h2>Panel de trabajo contable</h2>
-      <p>Descargá VEPs de ARCA, controlá el estado de tus clientes y enviá la documentación por WhatsApp desde un solo lugar.</p>
-    </section>
+    <div class="workspace">
+      <!-- Columna principal: clientes y resultados -->
+      <div class="col-main">
+        <section class="card clientes-card">
+          <div class="card-head">
+            <div>
+              <h2>Clientes</h2>
+              <div id="clientesOrigen" class="origen"></div>
+            </div>
+            <button class="btn-ghost btn-mini" id="btnClientes" type="button">Cargar lista de clientes</button>
+          </div>
+          <p class="hint">Tildá los clientes a los que querés mandar el VEP por WhatsApp.</p>
+          <div id="clientesArea"></div>
+        </section>
 
-    <section class="card" id="googleCard">
-      <div class="section-kicker">Google Sheets y Drive</div>
-      <h2>Google</h2>
-      <p id="googleEstado">Consultando estado…</p>
-      <p id="googleDrive" class="hidden" style="font-size:12px;color:var(--muted)"></p>
-      <div class="actions">
-        <button class="btn-primary hidden" id="btnGoogleConectar">Conectar con Google</button>
-        <button class="btn-green hidden" id="btnGoogleMigrar">Migrar mi Excel a Google Sheets</button>
-        <button class="btn-yellow hidden" id="btnGoogleReintentar">Reintentar subidas</button>
-        <button class="btn-ghost hidden" id="btnGoogleDesconectar">Desconectar</button>
-      </div>
-      <div class="status" id="googleMsg"></div>
-    </section>
+        <section class="card results-card">
+          <div class="tabs" role="tablist" aria-label="Resultados">
+            <button class="tab active" role="tab" id="tabConsola" aria-selected="true" aria-controls="paneConsola" data-tab="paneConsola" type="button">Consola</button>
+            <button class="tab" role="tab" id="tabResumen" aria-selected="false" aria-controls="paneResumen" data-tab="paneResumen" type="button">Resumen de la corrida</button>
+            <button class="tab" role="tab" id="tabAuditoria" aria-selected="false" aria-controls="paneAuditoria" data-tab="paneAuditoria" type="button">Auditoría</button>
+            <button class="tab" role="tab" id="tabHistorial" aria-selected="false" aria-controls="paneHistorial" data-tab="paneHistorial" type="button">Historial</button>
+          </div>
 
-    <section class="card">
-      <div class="section-kicker">Base de clientes</div>
-      <h2>1) Clientes</h2>
-      <div id="clientesOrigen" style="font-size:12px;color:var(--muted);margin-bottom:8px;"></div>
-      <p>Verificá los datos y <strong>tildá los clientes</strong> a los que querés mandar el VEP por WhatsApp.</p>
-      <div class="actions">
-        <button class="btn-ghost" id="btnClientes">Cargar lista de clientes</button>
-      </div>
-      <div id="clientesArea" style="margin-top:14px;"></div>
-    </section>
+          <div class="tab-pane active" id="paneConsola" role="tabpanel" aria-labelledby="tabConsola">
+            <div id="logs" class="logs">Esperando acciones…</div>
+            <div class="row pane-actions">
+              <button class="btn-ghost btn-mini" id="btnLimpiar" type="button">Limpiar consola</button>
+            </div>
+          </div>
 
-    <section class="card tipo-panel" data-tipo-panel="monotributista">
-      <div class="section-kicker">Operaciones</div>
-      <h2>2) Acciones - Monotributistas</h2>
-      <p>Las acciones usan los clientes <strong>tildados</strong> en la tabla. Si no tildaste ninguno, se procesa la lista entera.</p>
-      <div class="actions">
-        <button class="btn-primary" id="btnVeps">▶ Descargar VEPs (ARCA)</button>
-        <button class="btn-green"   id="btnWhatsapp">✉ Enviar VEPs por WhatsApp</button>
-        <button class="btn-yellow"  id="btnFull">⚡ Flujo completo (VEPs + WhatsApp)</button>
-      </div>
-      <div class="atrasados-box">
-        <strong>📅 Meses adeudados</strong>
-        <p>Al descargar los VEPs del mes, NotArca anota en la hoja <strong>«Deudas»</strong> de la planilla qué meses anteriores debe cada cliente.
-        Tildá en esa hoja la casilla <strong>«Generar VEP»</strong> de los meses que quieras y apretá este botón: se genera un VEP por cada mes tildado.
-        Después se mandan con <strong>«Enviar VEPs por WhatsApp»</strong>, junto con los del mes.</p>
-        <div class="actions">
-          <button class="btn-primary" id="btnAtrasados">📅 Generar VEPs atrasados (hoja Deudas)</button>
-        </div>
-      </div>
-      <div class="status" id="status">Listo.</div>
-    </section>
+          <div class="tab-pane" id="paneResumen" role="tabpanel" aria-labelledby="tabResumen">
+            <p class="hint">Resultado final por cliente, con errores y situaciones que requieren revisión.</p>
+            <div id="runSummary" class="run-summary"></div>
+            <div class="audit-empty" id="resumenVacio">Todavía no hay una corrida. Cuando termine una, el resultado aparece acá.</div>
+          </div>
 
-    <section class="card tipo-panel" data-tipo-panel="autonomo">
-      <div class="section-kicker">Módulo independiente</div>
-      <h2>2b) Acciones - Autónomos</h2>
-      <p>Procedimiento para descargar VEPs de contribuyentes <strong>Autónomos</strong> (usa la misma selección de clientes).</p>
-      <div class="actions">
-        <button class="btn-primary" id="btnAutonomos">▶ Descargar Autónomos (CCMA)</button>
-        <button class="btn-green"   id="btnWhatsappAutonomos">✉ Enviar Autónomos por WhatsApp</button>
-        <button class="btn-yellow"  id="btnFullAutonomos">⚡ Flujo completo Autónomos</button>
-      </div>
-      <div class="status" id="statusAutonomos">Listo.</div>
-    </section>
+          <div class="tab-pane" id="paneAuditoria" role="tabpanel" aria-labelledby="tabAuditoria">
+            <p class="hint">Compara los VEPs descargados con los enviados e identifica los pendientes.</p>
+            <div id="auditArea"></div>
+            <div class="row pane-actions">
+              <button class="btn-ghost btn-mini" id="btnRefreshAudit" type="button">Actualizar auditoría</button>
+            </div>
+          </div>
 
-    <section class="card full">
-      <h2>📌 Resumen de la última corrida</h2>
-      <p>Resultado final por cliente, incluyendo errores y situaciones que requieren revisión.</p>
-      <div id="runSummary" class="run-summary"></div>
-    </section>
+          <div class="tab-pane" id="paneHistorial" role="tabpanel" aria-labelledby="tabHistorial">
+            <p class="hint">Cuándo se descargó y se envió el VEP de cada cliente, y si quedó algo pendiente.</p>
+            <input type="text" id="filterHistorial" class="search-input" placeholder="Buscar por CUIT…" aria-label="Buscar por CUIT">
+            <div id="historialArea"></div>
+            <div class="row pane-actions">
+              <button class="btn-ghost btn-mini" id="btnRefreshHistorial" type="button">Actualizar historial</button>
+            </div>
+          </div>
+        </section>
+      </div>
 
-    <section class="card full">
-      <h2>✅ Auditoría de VEPs</h2>
-      <p>Comparación entre VEPs descargados y enviados. Identifica cuáles están pendientes de envío.</p>
-      <div id="auditArea" style="margin-top:14px;"></div>
-      <div class="row" style="margin-top:10px;">
-        <button class="btn-ghost" id="btnRefreshAudit">Actualizar auditoría</button>
-      </div>
-    </section>
+      <!-- Columna lateral: acciones siempre a mano -->
+      <aside class="col-side">
+        <section class="card tipo-panel actions-card" data-tipo-panel="monotributista">
+          <h2>Acciones</h2>
+          <p class="hint">Se aplican a los clientes <strong>tildados</strong>. Sin selección, se procesa toda la lista.</p>
+          <ol class="pipeline">
+            <li>
+              <button class="btn-primary" id="btnVeps" type="button">Descargar VEPs de ARCA</button>
+            </li>
+            <li>
+              <button class="btn-green" id="btnWhatsapp" type="button">Enviar VEPs por WhatsApp</button>
+            </li>
+          </ol>
+          <button class="btn-yellow btn-wide" id="btnFull" type="button">⚡ Flujo completo: descargar y enviar</button>
+          <div class="status" id="status">Listo.</div>
 
-    <section class="card full">
-      <h2>📊 Historial por cliente</h2>
-      <p>Estado actual de cada cliente: cuándo se descargó, cuándo se envió, y si hay pendientes.</p>
-      <div style="margin-top: 8px; margin-bottom: 12px;">
-        <input type="text" id="filterHistorial" placeholder="Buscar por CUIT..."
-               style="padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px;
-                      background: var(--panel-2); color: var(--text); width: 100%; max-width: 250px;">
-      </div>
-      <div id="historialArea" style="margin-top:14px;"></div>
-      <div class="row" style="margin-top:10px;">
-        <button class="btn-ghost" id="btnRefreshHistorial">Actualizar historial</button>
-      </div>
-    </section>
+          <details class="atrasados-box">
+            <summary>Meses adeudados</summary>
+            <p>Al descargar los VEPs del mes, NotArca anota en la hoja <strong>«Deudas»</strong> de la planilla qué meses anteriores debe cada cliente.
+            Tildá en esa hoja <strong>«Generar VEP»</strong> en los meses que quieras y apretá el botón: se genera un VEP por cada mes tildado.
+            Después se mandan con <strong>«Enviar VEPs por WhatsApp»</strong>, junto con los del mes.</p>
+            <button class="btn-primary btn-wide" id="btnAtrasados" type="button">Generar VEPs atrasados</button>
+          </details>
+        </section>
 
-    <section class="card full">
-      <h2>Consola</h2>
-      <p>Logs en vivo de la ejecución actual.</p>
-      <div id="logs" class="logs">Esperando acciones…</div>
-      <div class="row" style="margin-top:10px;">
-        <button class="btn-ghost" id="btnLimpiar">Limpiar consola</button>
-      </div>
-    </section>
+        <section class="card tipo-panel actions-card" data-tipo-panel="autonomo">
+          <h2>Acciones</h2>
+          <p class="hint">Descarga de VEPs de <strong>Autónomos</strong> (CCMA), con la misma selección de clientes.</p>
+          <ol class="pipeline">
+            <li><button class="btn-primary" id="btnAutonomos" type="button">Descargar Autónomos (CCMA)</button></li>
+            <li><button class="btn-green" id="btnWhatsappAutonomos" type="button">Enviar Autónomos por WhatsApp</button></li>
+          </ol>
+          <button class="btn-yellow btn-wide" id="btnFullAutonomos" type="button">⚡ Flujo completo Autónomos</button>
+          <div class="status" id="statusAutonomos">Listo.</div>
+        </section>
+
+        <section class="card google-card" id="googleCard">
+          <div class="card-head">
+            <h2>Google</h2>
+          </div>
+          <p id="googleEstado" class="google-estado">Consultando estado…</p>
+          <p id="googleDrive" class="hidden google-drive"></p>
+          <div class="actions">
+            <button class="btn-primary hidden" id="btnGoogleConectar" type="button">Conectar con Google</button>
+            <button class="btn-green hidden" id="btnGoogleMigrar" type="button">Migrar mi Excel a Google Sheets</button>
+            <button class="btn-yellow hidden" id="btnGoogleReintentar" type="button">Reintentar subidas</button>
+            <button class="btn-ghost hidden" id="btnGoogleDesconectar" type="button">Desconectar</button>
+          </div>
+          <div class="status" id="googleMsg"></div>
+        </section>
+      </aside>
+    </div>
   </main>
 
   <script>
@@ -807,6 +870,18 @@
       target.innerHTML = html;
       target.classList.add('visible');
     }
+
+    // ── Pestañas de resultados ────────────────────────────────────
+    document.querySelectorAll('.tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('.tab').forEach(t => {
+          const on = t === tab;
+          t.classList.toggle('active', on);
+          t.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === tab.dataset.tab));
+      });
+    });
     const ev = new EventSource('/api/logs');
     ev.onmessage = (e) => {
       try {
